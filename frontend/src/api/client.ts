@@ -75,13 +75,15 @@ export const api = {
     request<DocumentReceipt[]>(`/projects/${encodeURIComponent(projectId)}/documents?offset=${offset}`),
   getReview: (document: DocumentReceipt) =>
     request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`),
-  runReview: (document: DocumentReceipt) =>
+  runReview: (document: DocumentReceipt, signal?: AbortSignal) =>
     request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`, {
       method: 'POST',
+      signal,
     }),
-  recordDecision: (review: PacketReview, data: ReviewDecisionInput) =>
+  recordDecision: (review: PacketReview, data: ReviewDecisionInput, signal?: AbortSignal) =>
     request<PacketReview>(`/projects/${review.project_id}/documents/${review.document_id}/review/decision`, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),

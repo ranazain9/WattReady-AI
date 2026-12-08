@@ -6,6 +6,15 @@ import { ReviewPanel } from './ReviewPanel'
 
 type Connection = 'Checking API' | 'API online' | 'API unavailable'
 
+function Wordmark() {
+  return (
+    <a href="#workspace" className="wordmark">
+      <span className="solar-mark" aria-hidden="true"><i /><i /><i /><i /></span>
+      WattReady<span className="wordmark-ai">AI</span>
+    </a>
+  )
+}
+
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 function errorMessage(error: unknown) {
@@ -38,21 +47,43 @@ export function App() {
     return <Workspace signOut={() => { setOperatorToken(''); setSignedIn(false) }} />
   }
   return (
-    <main className="mx-auto max-w-lg px-5 py-14">
-      <section className="panel">
-        <h1 className="text-3xl font-bold tracking-tight">WattReady AI</h1>
-        <p className="mt-2 text-[#40554b]">Sign in to your interconnection workspace.</p>
-        <form className="mt-5 grid gap-4" onSubmit={signIn}>
-          <label>Workspace access token
-            <input name="token" type="password" autoComplete="current-password" required />
-          </label>
-          <button className="primary justify-self-start" disabled={checking}>
-            {checking ? 'Checking…' : 'Open workspace'}
-          </button>
-          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-        </form>
-      </section>
-    </main>
+    <>
+      <header className="masthead">
+        <div className="frame masthead-inner">
+          <Wordmark />
+          <span className="masthead-label">Solar interconnection</span>
+        </div>
+      </header>
+      <main id="workspace" tabIndex={-1} className="frame sign-in-grid">
+        <section className="intro-block" aria-labelledby="intro-title">
+          <div className="intro-copy">
+            <h1 id="intro-title">Solar packet<br />preflight<span>.</span></h1>
+            <p>Upload an application PDF, check extracted values against the evidence, and export a review.</p>
+          </div>
+          <div className="schematic" aria-hidden="true">
+            <div className="panel-array">
+              {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
+            </div>
+            <div className="schematic-output"><i /><span>DC</span><i /></div>
+          </div>
+        </section>
+        <section className="panel login-panel" aria-labelledby="login-title">
+          <div className="panel-heading panel-heading-accent"><h2 id="login-title">Workspace access</h2></div>
+          <div className="panel-body">
+            <form className="form-stack" onSubmit={signIn}>
+              <label htmlFor="access-token">Workspace access token</label>
+              <input id="access-token" name="token" type="password" autoComplete="current-password"
+                autoCapitalize="none" spellCheck={false} required />
+              <button className="primary" disabled={checking}>
+                {checking ? 'Checking access…' : 'Open workspace'}
+                <span aria-hidden="true">→</span>
+              </button>
+              {error && <p role="alert" className="notice notice-error">{error}</p>}
+            </form>
+          </div>
+        </section>
+      </main>
+    </>
   )
 }
 
@@ -61,6 +92,7 @@ function Workspace({ signOut }: { signOut: () => void }) {
   const [refresh, setRefresh] = useState(0)
   const [page, setPage] = useState<ProjectPage | null>(null)
   const [offset, setOffset] = useState(0)
+  const [projectId, setProjectId] = useState('')
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState('')
   const [projectError, setProjectError] = useState('')
@@ -116,6 +148,7 @@ function Workspace({ signOut }: { signOut: () => void }) {
       })
       form.reset()
       setCreated(`Created ${project.name}.`)
+      setProjectId(project.id)
       setOffset(0)
       setRefresh((previous) => previous + 1)
     } catch (error) {
@@ -130,8 +163,7 @@ function Workspace({ signOut }: { signOut: () => void }) {
     const form = event.currentTarget
     const fields = new FormData(form)
     const file = fields.get('document')
-    const projectId = fields.get('project')
-    if (!(file instanceof File) || !file.size || typeof projectId !== 'string' || !projectId) {
+    if (!(file instanceof File) || !file.size || !projectId) {
       setUploadError('Select a project and a PDF.')
       return
     }
@@ -149,125 +181,137 @@ function Workspace({ signOut }: { signOut: () => void }) {
     }
   }
 
+  const projects = page?.items ?? []
+  const selectedProject = projects.find((project) => project.id === projectId)
+
   return (
-    <div className="min-h-screen">
-      <a className="sr-only focus:not-sr-only focus:absolute focus:m-2 focus:bg-white focus:p-3"
-        href="#workspace">Skip to workspace</a>
-      <header className="bg-[#102b26] text-[#f4f8ef]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <a href="#workspace" className="flex items-center gap-3 text-lg font-bold tracking-tight">
-            <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-[#d5ef94] text-xl text-[#102b26]">☀</span>
-            WattReady AI
-          </a>
-          <nav aria-label="Workspace" className="flex gap-5 text-sm font-medium text-[#dce9db]">
-            <a className="hover:underline" href="#projects">Projects</a>
-            <a className="hover:underline" href="#intake">Document intake</a>
-            <a className="hover:underline" href="#review">Review</a>
-            <button type="button" className="hover:underline" onClick={signOut}>Sign out</button>
+    <>
+      <a className="skip-link" href="#workspace">Skip to workspace</a>
+      <header className="masthead">
+        <div className="frame masthead-inner">
+          <Wordmark />
+          <nav aria-label="Workspace" className="workspace-nav">
+            <a href="#projects">Projects</a>
+            <a href="#intake">Intake</a>
+            <a href="#review">Review</a>
           </nav>
-          <div role="status" className="flex items-center gap-2 text-sm text-[#dce9db]">
-            <span aria-hidden="true" className={connection === 'API online' ? 'size-2 rounded-full bg-[#d5ef94]' : 'size-2 rounded-full bg-[#eac781]'} />
-            {connection}
+          <div className="masthead-actions">
+            <span role="status" className="connection" data-connection={connection === 'API online' ? 'online' : 'other'}>
+              <i aria-hidden="true" />{connection}
+            </span>
+            <button type="button" className="sign-out" onClick={signOut}>Sign out</button>
           </div>
         </div>
       </header>
 
-      <main id="workspace" className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12">
-        <section className="mb-8 rounded-2xl bg-[#e3ecd9] px-6 py-8 sm:px-9">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Interconnection workspace</h1>
-          <p className="mt-3 max-w-xl text-[#40554b]">Register solar projects and collect the PDFs for their interconnection applications.</p>
+      <main id="workspace" tabIndex={-1} className="frame workspace">
+        <section className="workspace-intro" aria-labelledby="workspace-title">
+          <div>
+            <h1 id="workspace-title">Interconnection<br className="hidden sm:block" /> workspace<span>.</span></h1>
+            <p>Prepare solar application packets and review the evidence behind each finding.</p>
+          </div>
+          <div className="workspace-shortcuts">
+            <a href="#new-project" className="primary">New project <span aria-hidden="true">＋</span></a>
+            <a href="#intake" className="secondary">Upload PDF <span aria-hidden="true">↓</span></a>
+          </div>
         </section>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <section id="projects" className="panel">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2>Solar projects</h2>
-              <button type="button" className="secondary" disabled={loading}
+        <div className="dashboard-grid">
+          <section id="projects" tabIndex={-1} className="panel projects-panel" aria-labelledby="projects-title">
+            <div className="panel-heading">
+              <h2 id="projects-title">Solar projects</h2>
+              <button type="button" className="secondary compact" disabled={loading}
                 onClick={() => setRefresh((previous) => previous + 1)}>Refresh</button>
             </div>
-            {loading && <p className="mt-5 text-sm" role="status">Loading projects…</p>}
-            {!loading && listError && <p className="mt-5 text-sm text-red-800" role="alert">{listError}</p>}
-            {!loading && page?.items.length === 0 && (
-              <p className="mt-5 rounded-xl border border-dashed border-[#b9cbbd] p-6 text-sm text-[#40554b]">
-                No projects yet. Create a project to start document intake.
-              </p>
+            {loading && <p className="panel-body muted" role="status">Loading projects…</p>}
+            {!loading && listError && <p className="panel-body notice-error" role="alert">{listError}</p>}
+            {!loading && page && projects.length === 0 && (
+              <div className="empty panel-body">
+                <strong>No projects yet</strong>
+                <p>Create a project to start document intake.</p>
+                <a href="#new-project" className="text-action">Create your first project</a>
+              </div>
             )}
-            {!loading && page && page.items.length > 0 && (
-              <>
-                <ul className="mt-3 divide-y divide-[#e1e9df]">
-                  {page.items.map((project) => (
-                    <li key={project.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-4">
-                      <div className="min-w-0">
-                        <p className="font-semibold break-words">{project.name}</p>
-                        <p className="text-sm break-words text-[#40554b]">
-                          {[project.jurisdiction, project.utility_name].filter(Boolean).join(' · ')}
-                        </p>
-                      </div>
-                      <time dateTime={project.created_at} className="text-sm text-[#40554b]">
-                        {formatDate.format(new Date(project.created_at))}
-                      </time>
-                    </li>
-                  ))}
-                </ul>
-                {(offset > 0 || page.next_offset !== null) && (
-                  <div className="mt-3 flex gap-3">
-                    <button className="secondary" disabled={offset === 0}
-                      onClick={() => setOffset(Math.max(0, offset - projectPageSize))}>Previous</button>
-                    <button className="secondary" disabled={page.next_offset === null}
-                      onClick={() => setOffset(page.next_offset ?? offset)}>Next</button>
-                  </div>
-                )}
-              </>
+            {!loading && projects.length > 0 && (
+              <ul className="project-list">
+                {projects.map((project) => (
+                  <li key={project.id} className="project-row" data-current={project.id === projectId}>
+                    <button type="button" aria-pressed={project.id === projectId} onClick={() => setProjectId(project.id)}>
+                      <span className="project-identity">
+                        <strong>{project.name}</strong>
+                        <span>{[project.jurisdiction, project.utility_name].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <time dateTime={project.created_at}>{formatDate.format(new Date(project.created_at))}</time>
+                      <span className="project-select">{project.id === projectId ? 'Selected' : 'Select'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!loading && page && (offset > 0 || page.next_offset !== null) && (
+              <div className="panel-footer">
+                <button type="button" className="secondary compact" disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - projectPageSize))}>Previous</button>
+                <button type="button" className="secondary compact" disabled={page.next_offset === null}
+                  onClick={() => setOffset(page.next_offset ?? offset)}>Next</button>
+              </div>
             )}
           </section>
 
-          <div className="grid gap-6">
-            <section className="panel">
-              <h2>New project</h2>
-              <form onSubmit={createProject} className="mt-4 grid gap-4">
-                <label>Project name<input name="name" maxLength={160} required /></label>
-                <label>Jurisdiction<input name="jurisdiction" maxLength={160} required /></label>
-                <label>Utility <span className="font-normal text-[#40554b]">(optional)</span>
-                  <input name="utility" maxLength={160} />
-                </label>
-                <button className="primary justify-self-start" disabled={saving}>
-                  {saving ? 'Creating…' : 'Create project'}
-                </button>
-                {projectError && <p role="alert" className="text-sm text-red-800">{projectError}</p>}
-                {created && <p role="status" className="text-sm break-words">{created}</p>}
-              </form>
-            </section>
-            <section id="intake" className="panel">
-              <h2>Document intake</h2>
-              <p className="mt-2 text-sm text-[#40554b]">Upload a text-based application PDF. Files stay in quarantine and cannot be downloaded here.</p>
-              <a className="mt-2 inline-block text-sm font-medium underline" href="/wattready-demo.pdf" download>
-                Download a synthetic example PDF
-              </a>
-              <form onSubmit={upload} className="mt-4 grid gap-4">
-                <label>Project
-                  <select name="project" defaultValue="" required disabled={loading || !page?.items.length}>
-                    <option value="" disabled>Select a project from the current page</option>
-                    {page?.items.map((project) => (
-                      <option key={project.id} value={project.id}>{project.name}</option>
-                    ))}
+          <section id="new-project" tabIndex={-1} className="panel new-project-panel" aria-labelledby="new-project-title">
+            <div className="panel-heading panel-heading-accent"><h2 id="new-project-title">New project</h2></div>
+            <form onSubmit={createProject} className="panel-body form-stack">
+              <label htmlFor="project-name">Project name</label>
+              <input id="project-name" name="name" maxLength={160} required />
+              <label htmlFor="jurisdiction">Jurisdiction</label>
+              <input id="jurisdiction" name="jurisdiction" maxLength={160} required />
+              <label htmlFor="utility">Utility <span className="muted">(optional)</span></label>
+              <input id="utility" name="utility" maxLength={160} />
+              <button className="primary" disabled={saving}>{saving ? 'Creating…' : 'Create project'}<span aria-hidden="true">＋</span></button>
+              {projectError && <p role="alert" className="notice notice-error">{projectError}</p>}
+              {created && <p role="status" className="notice notice-success">{created}</p>}
+            </form>
+          </section>
+
+          <section id="intake" tabIndex={-1} className="panel intake-panel" aria-labelledby="intake-title">
+            <div className="panel-heading">
+              <h2 id="intake-title">Document intake</h2>
+              <a className="text-action" href="/wattready-demo.pdf" download>Download sample PDF</a>
+            </div>
+            <form onSubmit={upload} className="panel-body form-stack">
+              <div className="field-grid">
+                <div className="field">
+                  <label htmlFor="upload-project">Project</label>
+                  <select id="upload-project" name="project" value={projectId} required
+                    disabled={uploading || loading || (!projects.length && !projectId)}
+                    onChange={(event) => setProjectId(event.target.value)}>
+                    <option value="" disabled>Select a project</option>
+                    {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                    {projectId && !selectedProject && <option value={projectId}>Selected project</option>}
                   </select>
-                </label>
-                <label>PDF document<input name="document" type="file" accept=".pdf,application/pdf" required /></label>
-                <button className="primary justify-self-start" disabled={uploading || loading || !page?.items.length}>
-                  {uploading ? 'Uploading…' : 'Upload PDF'}
-                </button>
-                {uploadError && <p role="alert" className="text-sm text-red-800">{uploadError}</p>}
-                {receipt && (
-                  <p role="status" className="text-sm break-words">
-                    PDF quarantined. Document ID <span className="font-mono">{receipt.id}</span>
-                  </p>
-                )}
-              </form>
-            </section>
-          </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="upload-file">PDF document</label>
+                  <input id="upload-file" name="document" type="file" accept=".pdf,application/pdf"
+                    aria-describedby="file-help" required disabled={uploading} />
+                </div>
+              </div>
+              <p id="file-help" className="field-note">Use a text-based test PDF. Uploaded files stay in quarantine.</p>
+              <button className="primary" disabled={uploading || loading || !projectId}>
+                {uploading ? 'Uploading…' : 'Upload PDF'}<span aria-hidden="true">↑</span>
+              </button>
+              {uploadError && <p role="alert" className="notice notice-error">{uploadError}</p>}
+              {receipt && receipt.project_id === projectId && (
+                <div className="notice notice-success receipt">
+                  <span role="status">PDF quarantined.</span>
+                  <a href="#review" className="text-action">Review this PDF <span aria-hidden="true">↓</span></a>
+                </div>
+              )}
+            </form>
+          </section>
         </div>
-        <ReviewPanel projects={page?.items ?? []} uploaded={receipt} />
+        <ReviewPanel projects={projects} projectId={projectId} onProjectChange={setProjectId} uploaded={receipt} />
       </main>
-    </div>
+    </>
   )
 }
