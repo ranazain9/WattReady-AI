@@ -12,6 +12,7 @@ The MVP runs as a React client and a FastAPI process with SQLite. The browser us
 | `backend/app/uploads.py` | Bounded PDF intake and quarantine receipts |
 | `backend/app/authorization.py` | Single-operator bearer authorization |
 | `backend/app/review.py` and `pdf_worker.py` | Bounded text extraction, evidence capture, and deterministic preflight checks |
+| `backend/app/preflight_worker.py` | Runs queued reviews with leased claims and bounded retries |
 | `backend/app/review_routes.py` | Review execution, persisted snapshots, and append-only decisions |
 | `backend/app/contracts.py` | Versioned Pydantic models and evidence references |
 
@@ -30,8 +31,17 @@ The upload endpoint checks that the project exists, the media type is accepted, 
 | --- | --- |
 | `GET /api/v1/projects/{project_id}/documents` | Lists document receipts without PDF bytes |
 | `POST /api/v1/projects/{project_id}/documents/{document_id}/review` | Runs preflight once and stores a snapshot, or returns the existing snapshot |
+| `GET /api/v1/projects/{project_id}/documents/{document_id}/review/status` | Returns the job state and attempt count |
 | `GET /api/v1/projects/{project_id}/documents/{document_id}/review` | Returns the saved review and current operator decision |
 | `POST /api/v1/projects/{project_id}/documents/{document_id}/review/decision` | Records one acknowledgment or request for changes. Identical retries return the saved decision |
+
+## Background preflight
+
+Intake saves the new PDF and queues its job within the same SQLite transaction. Duplicate uploads reuse the existing receipt and job. Older receipts are queued only when re-uploaded, preserving the manual review path for previously stored PDFs. The pending queue accepts up to 100 jobs.
+
+An in-process worker leases one job at a time. It atomically saves the report and completes its job. An expired lease can be reclaimed, while its old worker can no longer commit a result. Unexpected processing failures retry with a short delay and stop after three attempts. A separate manual preflight action remains available for unqueued or failed jobs.
+
+Browser polling reports progress but does not drive execution. The worker depends on a running backend and a retained SQLite file. For continuous service, host both on an always-on deployment with persistent storage.
 
 ## Preflight scope
 
