@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: wattready-preview
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: WATTREADY_OPERATOR_TOKEN
+        generateValue: true

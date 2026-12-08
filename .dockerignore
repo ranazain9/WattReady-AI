@@ -1,0 +1,13 @@
+.git
+.agents
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/*.sqlite*
+**/*.db
+data/
