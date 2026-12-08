@@ -93,7 +93,22 @@
         "properties": {
           "findings": {
             "items": {
-              "$ref": "#/components/schemas/ReadinessFinding"
+              "discriminator": {
+                "mapping": {
+                  "met": "#/components/schemas/CitedFinding",
+                  "unknown": "#/components/schemas/UnknownFinding",
+                  "unmet": "#/components/schemas/CitedFinding"
+                },
+                "propertyName": "outcome"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CitedFinding"
+                },
+                {
+                  "$ref": "#/components/schemas/UnknownFinding"
+                }
+              ]
             },
             "minItems": 1,
             "title": "Findings",
@@ -140,6 +155,53 @@
           "pending_approval_ids"
         ],
         "title": "ApplicationReadinessReport",
+        "type": "object"
+      },
+      "CitedFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "document": "#/components/schemas/DocumentEvidence",
+                  "source": "#/components/schemas/SourceEvidence"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DocumentEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/SourceEvidence"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "met",
+              "unmet"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "requirement_id": {
+            "format": "uuid",
+            "title": "Requirement Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement_id",
+          "outcome",
+          "evidence"
+        ],
+        "title": "CitedFinding",
         "type": "object"
       },
       "DocumentEvidence": {
@@ -258,6 +320,71 @@
         "title": "EquipmentSpecification",
         "type": "object"
       },
+      "ExtractedArrayFacts": {
+        "additionalProperties": false,
+        "properties": {
+          "calculated_dc_kw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculated Dc Kw"
+          },
+          "declared_dc_kw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Dc Kw"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "module_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Count"
+          },
+          "module_rating_w": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Rating W"
+          }
+        },
+        "required": [
+          "module_count",
+          "module_rating_w",
+          "declared_dc_kw",
+          "calculated_dc_kw",
+          "evidence"
+        ],
+        "title": "ExtractedArrayFacts",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -355,6 +482,107 @@
         "title": "HumanApprovalRequest",
         "type": "object"
       },
+      "PacketCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "dc_capacity",
+              "utility_requirements",
+              "ul1741_certificate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "outcome",
+          "message"
+        ],
+        "title": "PacketCheck",
+        "type": "object"
+      },
+      "PacketReview": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PacketCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/ExtractedArrayFacts"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "format": "date-time",
+            "title": "Reviewed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "project_id",
+          "reviewed_at",
+          "facts",
+          "checks"
+        ],
+        "title": "PacketReview",
+        "type": "object"
+      },
       "ProjectCreate": {
         "additionalProperties": false,
         "properties": {
@@ -420,54 +648,6 @@
         "title": "ProjectPage",
         "type": "object"
       },
-      "ReadinessFinding": {
-        "additionalProperties": false,
-        "properties": {
-          "evidence": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "document": "#/components/schemas/DocumentEvidence",
-                  "source": "#/components/schemas/SourceEvidence"
-                },
-                "propertyName": "kind"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/DocumentEvidence"
-                },
-                {
-                  "$ref": "#/components/schemas/SourceEvidence"
-                }
-              ]
-            },
-            "minItems": 1,
-            "title": "Evidence",
-            "type": "array"
-          },
-          "outcome": {
-            "enum": [
-              "met",
-              "unmet",
-              "unknown"
-            ],
-            "title": "Outcome",
-            "type": "string"
-          },
-          "requirement_id": {
-            "format": "uuid",
-            "title": "Requirement Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "requirement_id",
-          "outcome",
-          "evidence"
-        ],
-        "title": "ReadinessFinding",
-        "type": "object"
-      },
       "RegulatoryRequirement": {
         "additionalProperties": false,
         "properties": {
@@ -506,6 +686,68 @@
           "source"
         ],
         "title": "RegulatoryRequirement",
+        "type": "object"
+      },
+      "ReviewDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "acknowledged",
+              "needs_changes"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reviewer": {
+            "const": "workspace_operator",
+            "title": "Reviewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "note",
+          "decided_at",
+          "reviewer"
+        ],
+        "title": "ReviewDecision",
+        "type": "object"
+      },
+      "ReviewDecisionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "acknowledged",
+              "needs_changes"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "note"
+        ],
+        "title": "ReviewDecisionInput",
         "type": "object"
       },
       "SolarProject": {
@@ -559,6 +801,18 @@
       "SourceEvidence": {
         "additionalProperties": false,
         "properties": {
+          "clause": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Clause",
+            "type": "string"
+          },
+          "document_version": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Document Version",
+            "type": "string"
+          },
           "excerpt": {
             "maxLength": 4000,
             "minLength": 1,
@@ -570,10 +824,10 @@
             "title": "Kind",
             "type": "string"
           },
-          "locator": {
+          "page_or_section": {
             "maxLength": 160,
             "minLength": 1,
-            "title": "Locator",
+            "title": "Page Or Section",
             "type": "string"
           },
           "retrieved_at": {
@@ -593,10 +847,61 @@
           "kind",
           "url",
           "retrieved_at",
-          "locator",
+          "document_version",
+          "clause",
+          "page_or_section",
           "excerpt"
         ],
         "title": "SourceEvidence",
+        "type": "object"
+      },
+      "UnknownFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "document": "#/components/schemas/DocumentEvidence",
+                  "source": "#/components/schemas/SourceEvidence"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DocumentEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/SourceEvidence"
+                }
+              ]
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "outcome": {
+            "const": "unknown",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "requirement_id": {
+            "format": "uuid",
+            "title": "Requirement Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement_id",
+          "outcome",
+          "reason"
+        ],
+        "title": "UnknownFinding",
         "type": "object"
       },
       "UploadedDocument": {
@@ -763,6 +1068,12 @@
         "title": "ValidationIssue",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -861,6 +1172,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Projects"
       },
       "post": {
@@ -907,10 +1223,72 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create Project"
       }
     },
     "/api/v1/projects/{project_id}/documents": {
+      "get": {
+        "operationId": "documents_api_v1_projects__project_id__documents_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UploadedDocument"
+                  },
+                  "title": "Response Documents Api V1 Projects  Project Id  Documents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Documents"
+      },
       "post": {
         "operationId": "upload_document_api_v1_projects__project_id__documents_post",
         "parameters": [
@@ -967,6 +1345,16 @@
             },
             "description": "Not Found"
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -997,6 +1385,16 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1006,9 +1404,197 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Upload Document"
+      }
+    },
+    "/api/v1/projects/{project_id}/documents/{document_id}/review": {
+      "get": {
+        "operationId": "current_review_api_v1_projects__project_id__documents__document_id__review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PacketReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Current Review"
+      },
+      "post": {
+        "operationId": "run_review_api_v1_projects__project_id__documents__document_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PacketReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Review"
+      }
+    },
+    "/api/v1/projects/{project_id}/documents/{document_id}/review/decision": {
+      "post": {
+        "operationId": "record_decision_api_v1_projects__project_id__documents__document_id__review_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PacketReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record Decision"
       }
     }
   }

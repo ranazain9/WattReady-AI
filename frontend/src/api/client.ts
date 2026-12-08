@@ -1,4 +1,4 @@
-import type { paths } from './schema'
+import type { components, paths } from './schema'
 
 type HealthRoute = paths['/api/v1/health']['get']
 type ProjectRoutes = paths['/api/v1/projects']
@@ -6,6 +6,8 @@ type UploadRoute = paths['/api/v1/projects/{project_id}/documents']['post']
 type Health = HealthRoute['responses'][200]['content']['application/json']
 export type ProjectInput = ProjectRoutes['post']['requestBody']['content']['application/json']
 export type ProjectPage = ProjectRoutes['get']['responses'][200]['content']['application/json']
+export type PacketReview = components['schemas']['PacketReview']
+export type ReviewDecisionInput = components['schemas']['ReviewDecisionInput']
 export type DocumentReceipt = UploadRoute['responses'][201]['content']['application/json']
 
 export class ApiError extends Error {
@@ -23,10 +25,24 @@ function responseMessage(body: unknown, status: number): string {
   return `The API returned an error (HTTP ${status}).`
 }
 
+let operatorToken = ''
+
+export function setOperatorToken(token: string) {
+  operatorToken = token
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`/api/v1${path}`, init)
+    const options = { ...init }
+    if (operatorToken) {
+      const headers = new Headers(init?.headers)
+      headers.set('Authorization', `Bearer ${operatorToken}`)
+      options.headers = headers
+    }
+    const deadline = AbortSignal.timeout(30_000)
+    options.signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline
+    response = await fetch(`/api/v1${path}`, options)
   } catch (error) {
     if (init?.signal?.aborted) throw error
     throw new ApiError('Could not reach the WattReady API. Try again.')
@@ -51,6 +67,20 @@ export const api = {
     request<ProjectPage>(`/projects?limit=${projectPageSize}&offset=${offset}`, { signal }),
   createProject: (data: ProjectInput) =>
     request<ProjectPage['items'][number]>('/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  documents: (projectId: string, offset = 0) =>
+    request<DocumentReceipt[]>(`/projects/${encodeURIComponent(projectId)}/documents?offset=${offset}`),
+  getReview: (document: DocumentReceipt) =>
+    request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`),
+  runReview: (document: DocumentReceipt) =>
+    request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`, {
+      method: 'POST',
+    }),
+  recordDecision: (review: PacketReview, data: ReviewDecisionInput) =>
+    request<PacketReview>(`/projects/${review.project_id}/documents/${review.document_id}/review/decision`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),

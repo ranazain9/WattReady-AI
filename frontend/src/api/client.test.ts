@@ -1,15 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api } from './client'
+import { api, setOperatorToken } from './client'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setOperatorToken('')
+})
 
 describe('API client', () => {
+  it('uses the in-memory workspace token on private review requests', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json([]))
+    vi.stubGlobal('fetch', fetch)
+    setOperatorToken('synthetic-test-workspace-token')
+    await api.documents('synthetic-project')
+    const options = fetch.mock.calls[0]?.[1] as RequestInit
+    expect(new Headers(options.headers).get('Authorization')).toBe('Bearer synthetic-test-workspace-token')
+  })
+
   it('requests projects with a bounded page size', async () => {
     const page = { items: [], next_offset: null }
     const fetch = vi.fn().mockResolvedValue(Response.json(page))
     vi.stubGlobal('fetch', fetch)
     await expect(api.projects(25)).resolves.toEqual(page)
-    expect(fetch).toHaveBeenCalledWith('/api/v1/projects?limit=25&offset=25', { signal: undefined })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/projects?limit=25&offset=25', { signal: expect.any(AbortSignal) })
   })
 
   it('propagates upload failure details and sends the file as the body', async () => {
@@ -24,6 +36,7 @@ describe('API client', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/pdf' },
       body: file,
+      signal: expect.any(AbortSignal),
     })
   })
 

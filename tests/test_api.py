@@ -1,27 +1,33 @@
 import json
 import sqlite3
+from collections.abc import Iterator
 from hashlib import sha256
 from pathlib import Path
-from typing import Iterator
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from backend.app.config import Settings
 from backend.app.main import create_app
 
+TEST_TOKEN = "synthetic-test-workspace-token"
+TEST_AUTH = {"Authorization": f"Bearer {TEST_TOKEN}"}
 SAMPLE_PDF = b"%PDF-1.7\nsynthetic upload fixture\n"
 
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(database_path=tmp_path / "data" / "wattready.sqlite3", max_upload_bytes=40)
+    return Settings(
+        database_path=tmp_path / "data" / "wattready.sqlite3", max_upload_bytes=40,
+        operator_token=SecretStr(TEST_TOKEN),
+    )
 
 
 @pytest.fixture
 def client(settings: Settings) -> Iterator[TestClient]:
-    with TestClient(create_app(settings)) as test_client:
+    with TestClient(create_app(settings), headers=TEST_AUTH) as test_client:
         yield test_client
 
 
@@ -44,14 +50,14 @@ def test_health_checks_the_database(client: TestClient, settings: Settings) -> N
 
 
 def test_project_round_trip_pagination_and_restart(settings: Settings) -> None:
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers=TEST_AUTH) as client:
         assert client.get("/api/v1/projects").json() == {"items": [], "next_offset": None}
         first = create_project(client, "  First array  ")
         second = create_project(client, "Second array")
 
     assert first["name"] == "First array"
     assert first["utility_name"] is None
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers=TEST_AUTH) as client:
         assert client.get("/api/v1/projects?limit=1").json() == {
             "items": [second],
             "next_offset": 1,
@@ -144,7 +150,7 @@ def test_config_resolves_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 def test_structured_log_redacts_project_data(
     capsys: pytest.CaptureFixture, settings: Settings
 ) -> None:
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers=TEST_AUTH) as client:
         project = create_project(client, "Do not log this name")
     record = json.loads(capsys.readouterr().err.splitlines()[-1])
     assert record["event"] == "request_completed"

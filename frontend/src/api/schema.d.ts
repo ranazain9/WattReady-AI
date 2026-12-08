@@ -46,10 +46,46 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Documents */
+        get: operations["documents_api_v1_projects__project_id__documents_get"];
         put?: never;
         /** Upload Document */
         post: operations["upload_document_api_v1_projects__project_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current Review */
+        get: operations["current_review_api_v1_projects__project_id__documents__document_id__review_get"];
+        put?: never;
+        /** Run Review */
+        post: operations["run_review_api_v1_projects__project_id__documents__document_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/review/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Decision */
+        post: operations["record_decision_api_v1_projects__project_id__documents__document_id__review_decision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -97,7 +133,7 @@ export interface components {
         /** ApplicationReadinessReport */
         ApplicationReadinessReport: {
             /** Findings */
-            findings: components["schemas"]["ReadinessFinding"][];
+            findings: (components["schemas"]["CitedFinding"] | components["schemas"]["UnknownFinding"])[];
             /**
              * Generated At
              * Format: date-time
@@ -117,6 +153,21 @@ export interface components {
             project_id: string;
             /** Validation Issue Ids */
             validation_issue_ids: string[];
+        };
+        /** CitedFinding */
+        CitedFinding: {
+            /** Evidence */
+            evidence: (components["schemas"]["DocumentEvidence"] | components["schemas"]["SourceEvidence"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "met" | "unmet";
+            /**
+             * Requirement Id
+             * Format: uuid
+             */
+            requirement_id: string;
         };
         /** DocumentEvidence */
         DocumentEvidence: {
@@ -164,6 +215,19 @@ export interface components {
              */
             rated_power_w: number | null;
         };
+        /** ExtractedArrayFacts */
+        ExtractedArrayFacts: {
+            /** Calculated Dc Kw */
+            calculated_dc_kw: string | null;
+            /** Declared Dc Kw */
+            declared_dc_kw: string | null;
+            /** Evidence */
+            evidence: components["schemas"]["DocumentEvidence"][];
+            /** Module Count */
+            module_count: number | null;
+            /** Module Rating W */
+            module_rating_w: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -204,6 +268,49 @@ export interface components {
              */
             status: "pending" | "approved" | "rejected";
         };
+        /** PacketCheck */
+        PacketCheck: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dc_capacity" | "utility_requirements" | "ul1741_certificate";
+            /** Message */
+            message: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "pass" | "fail" | "unknown";
+            source?: components["schemas"]["SourceEvidence"] | null;
+        };
+        /** PacketReview */
+        PacketReview: {
+            /** Checks */
+            checks: components["schemas"]["PacketCheck"][];
+            decision?: components["schemas"]["ReviewDecision"] | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            facts: components["schemas"]["ExtractedArrayFacts"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Jurisdiction */
@@ -220,21 +327,6 @@ export interface components {
             /** Next Offset */
             next_offset: number | null;
         };
-        /** ReadinessFinding */
-        ReadinessFinding: {
-            /** Evidence */
-            evidence: (components["schemas"]["DocumentEvidence"] | components["schemas"]["SourceEvidence"])[];
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "met" | "unmet" | "unknown";
-            /**
-             * Requirement Id
-             * Format: uuid
-             */
-            requirement_id: string;
-        };
         /** RegulatoryRequirement */
         RegulatoryRequirement: {
             /** Authority */
@@ -249,6 +341,36 @@ export interface components {
             /** Jurisdiction */
             jurisdiction: string;
             source: components["schemas"]["SourceEvidence"];
+        };
+        /** ReviewDecision */
+        ReviewDecision: {
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            /** Note */
+            note: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "acknowledged" | "needs_changes";
+            /**
+             * Reviewer
+             * @constant
+             */
+            reviewer: "workspace_operator";
+        };
+        /** ReviewDecisionInput */
+        ReviewDecisionInput: {
+            /** Note */
+            note: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "acknowledged" | "needs_changes";
         };
         /** SolarProject */
         SolarProject: {
@@ -271,6 +393,10 @@ export interface components {
         };
         /** SourceEvidence */
         SourceEvidence: {
+            /** Clause */
+            clause: string;
+            /** Document Version */
+            document_version: string;
             /** Excerpt */
             excerpt: string;
             /**
@@ -278,8 +404,8 @@ export interface components {
              * @enum {string}
              */
             kind: "source";
-            /** Locator */
-            locator: string;
+            /** Page Or Section */
+            page_or_section: string;
             /**
              * Retrieved At
              * Format: date-time
@@ -290,6 +416,23 @@ export interface components {
              * Format: uri
              */
             url: string;
+        };
+        /** UnknownFinding */
+        UnknownFinding: {
+            /** Evidence */
+            evidence?: (components["schemas"]["DocumentEvidence"] | components["schemas"]["SourceEvidence"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "unknown";
+            /** Reason */
+            reason: string;
+            /**
+             * Requirement Id
+             * Format: uuid
+             */
+            requirement_id: string;
         };
         /** UploadedDocument */
         UploadedDocument: {
@@ -484,6 +627,39 @@ export interface operations {
             };
         };
     };
+    documents_api_v1_projects__project_id__documents_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedDocument"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_document_api_v1_projects__project_id__documents_post: {
         parameters: {
             query?: never;
@@ -526,6 +702,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiProblem"];
                 };
             };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiProblem"];
+                };
+            };
             /** @description Request Entity Too Large */
             413: {
                 headers: {
@@ -553,6 +738,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiProblem"];
+                };
+            };
             /** @description Service Unavailable */
             503: {
                 headers: {
@@ -560,6 +754,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiProblem"];
+                };
+            };
+        };
+    };
+    current_review_api_v1_projects__project_id__documents__document_id__review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PacketReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_review_api_v1_projects__project_id__documents__document_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PacketReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_decision_api_v1_projects__project_id__documents__document_id__review_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PacketReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

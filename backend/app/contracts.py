@@ -55,7 +55,9 @@ class SourceEvidence(Contract):
     kind: Literal["source"]
     url: HttpUrl
     retrieved_at: AwareDatetime
-    locator: ShortText
+    document_version: ShortText
+    clause: ShortText
+    page_or_section: ShortText
     excerpt: Description
 
 
@@ -109,10 +111,20 @@ class HumanApprovalRequest(Contract):
     evidence: list[Evidence]
 
 
-class ReadinessFinding(Contract):
+class CitedFinding(Contract):
     requirement_id: UUID
-    outcome: Literal["met", "unmet", "unknown"]
+    outcome: Literal["met", "unmet"]
     evidence: EvidenceList
+
+
+class UnknownFinding(Contract):
+    requirement_id: UUID
+    outcome: Literal["unknown"]
+    reason: Description
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+ReadinessFinding = Annotated[CitedFinding | UnknownFinding, Field(discriminator="outcome")]
 
 
 class ApplicationReadinessReport(Contract):
@@ -140,3 +152,38 @@ FUTURE_CONTRACTS = (
     HumanApprovalRequest,
     ApplicationReadinessReport,
 )
+
+
+class ExtractedArrayFacts(Contract):
+    module_count: int | None
+    module_rating_w: str | None
+    declared_dc_kw: str | None
+    calculated_dc_kw: str | None
+    evidence: list[DocumentEvidence]
+
+
+class PacketCheck(Contract):
+    kind: Literal["dc_capacity", "utility_requirements", "ul1741_certificate"]
+    outcome: Literal["pass", "fail", "unknown"]
+    message: Description
+    source: SourceEvidence | None = None
+
+
+class ReviewDecisionInput(Contract):
+    outcome: Literal["acknowledged", "needs_changes"]
+    note: Description
+
+
+class ReviewDecision(ReviewDecisionInput):
+    decided_at: AwareDatetime
+    reviewer: Literal["workspace_operator"]
+
+
+class PacketReview(Contract):
+    id: UUID
+    document_id: UUID
+    project_id: UUID
+    reviewed_at: AwareDatetime
+    facts: ExtractedArrayFacts
+    checks: list[PacketCheck]
+    decision: ReviewDecision | None = None

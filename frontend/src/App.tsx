@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { api, projectPageSize } from './api/client'
+import { api, projectPageSize, setOperatorToken } from './api/client'
 import type { DocumentReceipt, ProjectPage } from './api/client'
+import { ReviewPanel } from './ReviewPanel'
 
 type Connection = 'Checking API' | 'API online' | 'API unavailable'
 
@@ -12,6 +13,50 @@ function errorMessage(error: unknown) {
 }
 
 export function App() {
+  const [signedIn, setSignedIn] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = String(new FormData(event.currentTarget).get('token') ?? '').trim()
+    setOperatorToken(token)
+    setChecking(true)
+    setError('')
+    try {
+      await api.projects()
+      setSignedIn(true)
+    } catch (failure) {
+      setOperatorToken('')
+      setError(errorMessage(failure))
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  if (signedIn) {
+    return <Workspace signOut={() => { setOperatorToken(''); setSignedIn(false) }} />
+  }
+  return (
+    <main className="mx-auto max-w-lg px-5 py-14">
+      <section className="panel">
+        <h1 className="text-3xl font-bold tracking-tight">WattReady AI</h1>
+        <p className="mt-2 text-[#40554b]">Sign in to your interconnection workspace.</p>
+        <form className="mt-5 grid gap-4" onSubmit={signIn}>
+          <label>Workspace access token
+            <input name="token" type="password" autoComplete="current-password" required />
+          </label>
+          <button className="primary justify-self-start" disabled={checking}>
+            {checking ? 'Checking…' : 'Open workspace'}
+          </button>
+          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        </form>
+      </section>
+    </main>
+  )
+}
+
+function Workspace({ signOut }: { signOut: () => void }) {
   const [connection, setConnection] = useState<Connection>('Checking API')
   const [refresh, setRefresh] = useState(0)
   const [page, setPage] = useState<ProjectPage | null>(null)
@@ -117,6 +162,8 @@ export function App() {
           <nav aria-label="Workspace" className="flex gap-5 text-sm font-medium text-[#dce9db]">
             <a className="hover:underline" href="#projects">Projects</a>
             <a className="hover:underline" href="#intake">Document intake</a>
+            <a className="hover:underline" href="#review">Review</a>
+            <button type="button" className="hover:underline" onClick={signOut}>Sign out</button>
           </nav>
           <div role="status" className="flex items-center gap-2 text-sm text-[#dce9db]">
             <span aria-hidden="true" className={connection === 'API online' ? 'size-2 rounded-full bg-[#d5ef94]' : 'size-2 rounded-full bg-[#eac781]'} />
@@ -192,7 +239,10 @@ export function App() {
             </section>
             <section id="intake" className="panel">
               <h2>Document intake</h2>
-              <p className="mt-2 text-sm text-[#40554b]">PDFs are held in quarantine before processing.</p>
+              <p className="mt-2 text-sm text-[#40554b]">Upload a text-based application PDF. Files stay in quarantine and cannot be downloaded here.</p>
+              <a className="mt-2 inline-block text-sm font-medium underline" href="/wattready-demo.pdf" download>
+                Download a synthetic example PDF
+              </a>
               <form onSubmit={upload} className="mt-4 grid gap-4">
                 <label>Project
                   <select name="project" defaultValue="" required disabled={loading || !page?.items.length}>
@@ -216,6 +266,7 @@ export function App() {
             </section>
           </div>
         </div>
+        <ReviewPanel projects={page?.items ?? []} uploaded={receipt} />
       </main>
     </div>
   )
