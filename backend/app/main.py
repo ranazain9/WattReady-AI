@@ -1,7 +1,7 @@
 import json
 import logging
 import sqlite3
-from asyncio import Semaphore
+from asyncio import Event, Semaphore, create_task
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -24,6 +24,7 @@ from .contracts import (
     SolarProject,
     UploadedDocument,
 )
+from .preflight_worker import run_preflight_worker
 from .review_routes import register_review_routes
 from .storage import Storage
 from .uploads import receive_pdf
@@ -60,7 +61,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         configure_logging(settings.log_level)
         storage.initialize()
-        yield
+        stop = Event()
+        worker = create_task(run_preflight_worker(storage, stop)) if settings.automatic_preflight else None
+        try:
+            yield
+        finally:
+            if worker:
+                stop.set()
+                await worker
 
     app = FastAPI(
         title="WattReady AI",

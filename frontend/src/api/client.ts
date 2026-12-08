@@ -6,6 +6,7 @@ type UploadRoute = paths['/api/v1/projects/{project_id}/documents']['post']
 type Health = HealthRoute['responses'][200]['content']['application/json']
 export type ProjectInput = ProjectRoutes['post']['requestBody']['content']['application/json']
 export type ProjectPage = ProjectRoutes['get']['responses'][200]['content']['application/json']
+export type PreflightStatus = components['schemas']['PreflightStatus']
 export type PacketReview = components['schemas']['PacketReview']
 export type ReviewDecisionInput = components['schemas']['ReviewDecisionInput']
 export type DocumentReceipt = UploadRoute['responses'][201]['content']['application/json']
@@ -73,8 +74,12 @@ export const api = {
     }),
   documents: (projectId: string, offset = 0) =>
     request<DocumentReceipt[]>(`/projects/${encodeURIComponent(projectId)}/documents?offset=${offset}`),
-  getReview: (document: DocumentReceipt) =>
-    request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`),
+  preflightStatus: (document: DocumentReceipt, signal?: AbortSignal) =>
+    request<PreflightStatus>(
+      `/projects/${document.project_id}/documents/${document.id}/review/status`, { signal },
+    ),
+  getReview: (document: DocumentReceipt, signal?: AbortSignal) =>
+    request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`, { signal }),
   runReview: (document: DocumentReceipt, signal?: AbortSignal) =>
     request<PacketReview>(`/projects/${document.project_id}/documents/${document.id}/review`, {
       method: 'POST',

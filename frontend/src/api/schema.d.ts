@@ -92,6 +92,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/documents/{document_id}/review/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preflight Status */
+        get: operations["preflight_status_api_v1_projects__project_id__documents__document_id__review_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -310,6 +327,19 @@ export interface components {
              * Format: date-time
              */
             reviewed_at: string;
+        };
+        /** PreflightStatus */
+        PreflightStatus: {
+            /**
+             * Attempts
+             * @default 0
+             */
+            attempts: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_queued" | "queued" | "running" | "complete" | "failed";
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -854,6 +884,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PacketReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preflight_status_api_v1_projects__project_id__documents__document_id__review_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreflightStatus"];
                 };
             };
             /** @description Validation Error */

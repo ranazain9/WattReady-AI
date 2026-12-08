@@ -3,7 +3,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 
-from .contracts import PacketReview, ReviewDecisionInput, UploadedDocument
+from .contracts import (
+    PacketReview,
+    PreflightStatus,
+    ReviewDecisionInput,
+    UploadedDocument,
+)
 from .review import review_packet
 from .storage import ReviewAlreadyDecided, Storage
 
@@ -19,6 +24,13 @@ def register_review_routes(router: APIRouter, storage: Storage) -> None:
 
     review_slots = BoundedSemaphore(2)
     review_path = "/projects/{project_id}/documents/{document_id}/review"
+
+    @router.get(f"{review_path}/status")
+    def preflight_status(project_id: UUID, document_id: UUID) -> PreflightStatus:
+        status = storage.preflight_status(project_id, document_id)
+        if status is None:
+            raise HTTPException(404, "Document not found for this project.")
+        return status
 
     @router.get(review_path)
     def current_review(project_id: UUID, document_id: UUID) -> PacketReview:

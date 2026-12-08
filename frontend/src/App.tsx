@@ -296,7 +296,7 @@ function Workspace({ signOut }: { signOut: () => void }) {
                     aria-describedby="file-help" required disabled={uploading} />
                 </div>
               </div>
-              <p id="file-help" className="field-note">Use a text-based test PDF. Uploaded files stay in quarantine.</p>
+              <p id="file-help" className="field-note">Use a text-based test PDF. WattReady starts preflight automatically after upload.</p>
               <button className="primary" disabled={uploading || loading || !projectId}>
                 {uploading ? 'Uploading…' : 'Upload PDF'}<span aria-hidden="true">↑</span>
               </button>
