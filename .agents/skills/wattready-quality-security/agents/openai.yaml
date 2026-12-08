@@ -1,0 +1,3 @@
+interface:
+  display_name: "WattReady Quality and Security"
+  short_description: "Audit WattReady AI code, tests, uploaded solar documentation, security boundaries, human approvals, requirement citations, data integrity and reliability"
