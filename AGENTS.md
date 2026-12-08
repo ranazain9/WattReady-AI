@@ -16,6 +16,11 @@ Build a narrowly scoped, evidence-backed solar interconnection application prefl
 - Keep scope achievable: one supported utility and one application type at first.
 - Use tests, linting, and a clear PR summary with limitations; do not merge unreviewed changes.
 
+## Foundation module boundaries and testing
+- Keep HTTP transport in `backend/app/main.py`, public Pydantic types in `backend/app/contracts.py`, upload acceptance in `backend/app/uploads.py`, and SQLite access in `backend/app/storage.py`. Keep frontend transport and wire types in `frontend/src/api/`.
+- Use Pydantic as the API contract source. Regenerate OpenAPI and TypeScript types together using the architecture guide after contract changes.
+- Run `uv run --locked pytest`, `npm --prefix frontend test`, and `npm --prefix frontend run build` before opening a PR. Include test coverage for changed API behavior and security boundaries. Use synthetic fixtures and temporary databases.
+
 ## Skills
 Use `wattready-agent-engineering` for orchestration and compliance processing, `wattready-product-ux` for interactive interface work, and `wattready-quality-security` for test and security audits. Match the appropriate skill to the task.
 

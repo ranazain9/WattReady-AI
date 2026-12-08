@@ -1,0 +1,144 @@
+import json
+import logging
+import sqlite3
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from time import perf_counter
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, FastAPI, Query, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic.json_schema import models_json_schema
+
+from .config import Settings
+from .contracts import (
+    FUTURE_CONTRACTS,
+    ApiProblem,
+    Health,
+    ProjectCreate,
+    ProjectPage,
+    SolarProject,
+    UploadedDocument,
+)
+from .storage import Storage
+from .uploads import receive_pdf
+
+logger = logging.getLogger("wattready.http")
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return json.dumps({
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "event": record.getMessage(),
+            "method": record.method,
+            "route": record.route,
+            "status": record.status,
+            "duration_ms": record.duration_ms,
+        })
+
+
+def configure_logging(level: str) -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    logger.handlers[:] = [handler]
+    logger.setLevel(level)
+    logger.propagate = False
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    storage = Storage(settings.database_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        configure_logging(settings.log_level)
+        storage.initialize()
+        yield
+
+    app = FastAPI(
+        title="WattReady AI",
+        version="0.1.0",
+        summary="Solar interconnection project and document intake",
+        lifespan=lifespan,
+    )
+    api = APIRouter(prefix="/api/v1")
+
+    @app.middleware("http")
+    async def log_request(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        started = perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            route = request.scope.get("route")
+            logger.info("request_completed", extra={
+                "method": request.method,
+                "route": getattr(route, "path", None),
+                "status": status,
+                "duration_ms": round((perf_counter() - started) * 1000, 2),
+            })
+
+    @app.exception_handler(sqlite3.Error)
+    async def storage_error(_: Request, __: sqlite3.Error) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": "Storage unavailable."})
+
+    @api.get("/health", responses={503: {"model": Health}})
+    def health(response: Response) -> Health:
+        try:
+            storage.ping()
+        except sqlite3.Error:
+            response.status_code = 503
+            return Health(status="unavailable")
+        return Health(status="ok")
+
+    @api.post("/projects", status_code=201, responses={503: {"model": ApiProblem}})
+    def create_project(data: ProjectCreate) -> SolarProject:
+        return storage.create_project(data)
+
+    @api.get("/projects", responses={503: {"model": ApiProblem}})
+    def list_projects(
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        offset: Annotated[int, Query(ge=0, le=2**63 - 101)] = 0,
+    ) -> ProjectPage:
+        return storage.list_projects(limit, offset)
+
+    @api.post(
+        "/projects/{project_id}/documents",
+        status_code=201,
+        responses={code: {"model": ApiProblem} for code in (400, 404, 413, 415, 503)},
+        openapi_extra={"requestBody": {
+            "required": True,
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        }},
+    )
+    async def upload_document(project_id: UUID, request: Request) -> UploadedDocument:
+        return await receive_pdf(request, project_id, storage, settings.max_upload_bytes)
+
+    app.include_router(api)
+
+    default_openapi = app.openapi
+
+    def openapi() -> dict:
+        schema = default_openapi()
+        components = schema.setdefault("components", {}).setdefault("schemas", {})
+        if "ApplicationReadinessReport" not in components:
+            _, definitions = models_json_schema(
+                [(model, "serialization") for model in FUTURE_CONTRACTS],
+                ref_template="#/components/schemas/{model}",
+            )
+            components.update(definitions["$defs"])
+        return schema
+
+    app.openapi = openapi
+    return app
+
+
+app = create_app()
