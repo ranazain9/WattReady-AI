@@ -52,6 +52,10 @@ Accepted uploads and their preflight jobs are written together. One worker per a
 
 For continuous unattended operation, run the backend on an always-on instance with persistent storage for the SQLite file. Render Free can sleep and reset its local filesystem. Use synthetic files and download reports you want to keep.
 
+## Connect Google Drive
+
+[Set up Google Drive intake](docs/google-drive.md) to send PDFs from a designated folder through automatic preflight. Add an OAuth web client and configure it in your hosting environment before connecting a folder.
+
 ## Verify
 
 ```sh

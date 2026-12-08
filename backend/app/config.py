@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,3 +17,9 @@ class Settings(BaseSettings):
     upload_timeout_seconds: Annotated[int, Field(ge=1, le=120)] = 20
 
     automatic_preflight: bool = True
+
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: HttpUrl | None = None
+    google_token_encryption_key: SecretStr | None = None
+    google_drive_poll_seconds: Annotated[int, Field(ge=30, le=3600)] = 60
