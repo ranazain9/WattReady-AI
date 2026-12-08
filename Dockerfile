@@ -12,8 +12,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project \
     && useradd --system --uid 10001 --no-create-home wattready \
     && install -d -m 0700 -o wattready -g wattready /app/data
-COPY backend/ backend/
-COPY --from=frontend /build/dist/ frontend/dist/
+COPY --chown=10001:10001 backend/ backend/
+COPY --from=frontend --chown=10001:10001 /build/dist/ frontend/dist/
 ENV WATTREADY_DATABASE_PATH=/app/data/wattready.sqlite3
 ENV PYTHONUNBUFFERED=1
 USER wattready
