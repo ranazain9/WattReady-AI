@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { api, projectPageSize, setOperatorToken } from './api/client'
 import type { DocumentReceipt, ProjectPage } from './api/client'
 import { ReviewPanel } from './ReviewPanel'
+import { DriveIntake } from './DriveIntake'
 
 type Connection = 'Checking API' | 'API online' | 'API unavailable'
 
@@ -310,6 +311,7 @@ function Workspace({ signOut }: { signOut: () => void }) {
             </form>
           </section>
         </div>
+        <DriveIntake projectId={projectId} projects={projects} />
         <ReviewPanel projects={projects} projectId={projectId} onProjectChange={setProjectId} uploaded={receipt} />
       </main>
     </>
