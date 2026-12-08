@@ -1,4 +1,5 @@
 import re
+from asyncio import timeout
 from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -6,15 +7,17 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from .config import Settings
 from .contracts import UploadedDocument
-from .storage import Storage
+from .storage import QuotaExceeded, Storage
 
 PDF_HEADER = re.compile(rb"%PDF-[12]\.[0-9][\r\n]")
 
 
 async def receive_pdf(
-    request: Request, project_id: UUID, storage: Storage, max_bytes: int
+    request: Request, project_id: UUID, storage: Storage, settings: Settings
 ) -> UploadedDocument:
+    max_bytes = settings.max_upload_bytes
     if not await run_in_threadpool(storage.has_project, project_id):
         raise HTTPException(404, "Project not found.")
     if request.headers.get("content-type", "").strip().lower() != "application/pdf":
@@ -33,10 +36,14 @@ async def receive_pdf(
             raise HTTPException(413, "PDF exceeds the upload size limit.")
 
     payload = bytearray()
-    async for chunk in request.stream():
-        if len(payload) + len(chunk) > max_bytes:
-            raise HTTPException(413, "PDF exceeds the upload size limit.")
-        payload.extend(chunk)
+    try:
+        async with timeout(settings.upload_timeout_seconds):
+            async for chunk in request.stream():
+                if len(payload) + len(chunk) > max_bytes:
+                    raise HTTPException(413, "PDF exceeds the upload size limit.")
+                payload.extend(chunk)
+    except TimeoutError as error:
+        raise HTTPException(408, "PDF upload timed out.") from error
 
     if not PDF_HEADER.match(payload):
         raise HTTPException(415, "The upload is missing a PDF header.")
@@ -50,5 +57,9 @@ async def receive_pdf(
         status="quarantined",
         uploaded_at=datetime.now(UTC),
     )
-    await run_in_threadpool(storage.store_document, document, payload)
-    return document
+    try:
+        return await run_in_threadpool(
+            storage.store_document, document, payload, settings.storage_quota_bytes
+        )
+    except QuotaExceeded as error:
+        raise HTTPException(507, "The workspace document quota is full.") from error

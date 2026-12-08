@@ -1,6 +1,7 @@
 import json
 import logging
 import sqlite3
+from asyncio import Semaphore
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -8,10 +9,11 @@ from time import perf_counter
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic.json_schema import models_json_schema
 
+from .authorization import operator_access
 from .config import Settings
 from .contracts import (
     FUTURE_CONTRACTS,
@@ -22,6 +24,7 @@ from .contracts import (
     SolarProject,
     UploadedDocument,
 )
+from .review_routes import register_review_routes
 from .storage import Storage
 from .uploads import receive_pdf
 
@@ -65,7 +68,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         summary="Solar interconnection project and document intake",
         lifespan=lifespan,
     )
-    api = APIRouter(prefix="/api/v1")
+    api = APIRouter(prefix="/api/v1", dependencies=[Depends(operator_access(settings))])
+    upload_slots = Semaphore(3)
 
     @app.middleware("http")
     async def log_request(
@@ -90,7 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def storage_error(_: Request, __: sqlite3.Error) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": "Storage unavailable."})
 
-    @api.get("/health", responses={503: {"model": Health}})
+    @app.get("/api/v1/health", responses={503: {"model": Health}})
     def health(response: Response) -> Health:
         try:
             storage.ping()
@@ -113,15 +117,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.post(
         "/projects/{project_id}/documents",
         status_code=201,
-        responses={code: {"model": ApiProblem} for code in (400, 404, 413, 415, 503)},
+        responses={code: {"model": ApiProblem} for code in (400, 404, 408, 413, 415, 429, 503, 507)},
         openapi_extra={"requestBody": {
             "required": True,
             "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
         }},
     )
     async def upload_document(project_id: UUID, request: Request) -> UploadedDocument:
-        return await receive_pdf(request, project_id, storage, settings.max_upload_bytes)
+        if upload_slots.locked():
+            raise HTTPException(429, "Document intake is busy. Try again shortly.")
+        async with upload_slots:
+            return await receive_pdf(request, project_id, storage, settings)
 
+    register_review_routes(api, storage)
     app.include_router(api)
 
     default_openapi = app.openapi
