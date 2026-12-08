@@ -192,3 +192,19 @@ class PacketReview(Contract):
 class PreflightStatus(Contract):
     status: Literal["not_queued", "queued", "running", "complete", "failed"]
     attempts: int = 0
+
+
+class GoogleDriveConnect(Contract):
+    project_id: UUID
+    folder_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{5,128}$")]
+
+
+class GoogleDriveAuthorization(Contract):
+    authorization_url: HttpUrl
+
+
+class GoogleDriveStatus(Contract):
+    status: Literal["unconfigured", "disconnected", "connected", "sync_error", "reauthorize"]
+    project_id: UUID | None = None
+    folder_name: str | None = None
+    last_scan_at: AwareDatetime | None = None

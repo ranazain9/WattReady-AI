@@ -100,6 +100,7 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
 }) {
   const [documents, setDocuments] = useState<DocumentReceipt[]>([])
   const [offset, setOffset] = useState(0)
+  const [documentsRefresh, setDocumentsRefresh] = useState(0)
   const [document, setDocument] = useState<DocumentReceipt | null>(null)
   const [review, setReview] = useState<PacketReview | null>(null)
   const [loading, setLoading] = useState(false)
@@ -139,7 +140,7 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
       (failure) => { if (active) { setDocuments([]); setError(message(failure)) } },
     ).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [projectId, offset, uploaded])
+  }, [projectId, offset, uploaded, documentsRefresh])
 
   useEffect(() => {
     setReview(null)
@@ -256,6 +257,8 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
           <button className="secondary compact" disabled={documents.length < 25 || loading || manualWork}
             onClick={() => setOffset(offset + 25)}>Older PDFs</button>
         </div>}
+        {projectId && <button className="secondary compact justify-self-start" disabled={loading || manualWork}
+          onClick={() => setDocumentsRefresh((previous) => previous + 1)}>Refresh PDFs</button>}
         {activity === 'loading' && <p role="status" className="field-note">
           {preflight?.status === 'queued' ? 'Preflight is queued. You can return to this PDF later.'
             : preflight?.status === 'running' ? 'Preflight is running in the background.'

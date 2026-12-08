@@ -48,15 +48,7 @@ async def receive_pdf(
     if not PDF_HEADER.match(payload):
         raise HTTPException(415, "The upload is missing a PDF header.")
 
-    document = UploadedDocument(
-        id=uuid4(),
-        project_id=project_id,
-        media_type="application/pdf",
-        size_bytes=len(payload),
-        sha256=sha256(payload).hexdigest(),
-        status="quarantined",
-        uploaded_at=datetime.now(UTC),
-    )
+    document = pdf_receipt(project_id, payload)
     try:
         return await run_in_threadpool(
             storage.store_document, document, payload, settings.storage_quota_bytes,
@@ -66,3 +58,15 @@ async def receive_pdf(
         raise HTTPException(507, "The workspace document quota is full.") from error
     except PreflightQueueFull as error:
         raise HTTPException(429, "The preflight queue is full. Try again shortly.") from error
+
+
+def pdf_receipt(project_id: UUID, payload: bytearray) -> UploadedDocument:
+    return UploadedDocument(
+        id=uuid4(),
+        project_id=project_id,
+        media_type="application/pdf",
+        size_bytes=len(payload),
+        sha256=sha256(payload).hexdigest(),
+        status="quarantined",
+        uploaded_at=datetime.now(UTC),
+    )

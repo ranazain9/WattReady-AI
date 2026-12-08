@@ -1,7 +1,7 @@
 import json
 import logging
 import sqlite3
-from asyncio import Event, Semaphore, create_task
+from asyncio import Event, Semaphore, create_task, gather
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -24,6 +24,9 @@ from .contracts import (
     SolarProject,
     UploadedDocument,
 )
+from .drive_routes import register_drive_routes
+from .drive_storage import DriveStore
+from .google_drive import GoogleDrive, run_drive_import
 from .preflight_worker import run_preflight_worker
 from .review_routes import register_review_routes
 from .storage import Storage
@@ -56,19 +59,25 @@ def configure_logging(level: str) -> None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     storage = Storage(settings.database_path)
+    drive = GoogleDrive(DriveStore(storage), settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         configure_logging(settings.log_level)
         storage.initialize()
+        drive.store.initialize()
         stop = Event()
-        worker = create_task(run_preflight_worker(storage, stop)) if settings.automatic_preflight else None
+        workers = []
+        if settings.automatic_preflight:
+            workers.append(create_task(run_preflight_worker(storage, stop)))
+        if drive.enabled:
+            workers.append(create_task(run_drive_import(drive, stop)))
         try:
             yield
         finally:
-            if worker:
-                stop.set()
-                await worker
+            stop.set()
+            drive.wake.set()
+            await gather(*workers)
 
     app = FastAPI(
         title="WattReady AI",
@@ -138,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await receive_pdf(request, project_id, storage, settings)
 
     register_review_routes(api, storage)
+    register_drive_routes(app, api, storage, drive)
     app.include_router(api)
 
     default_openapi = app.openapi

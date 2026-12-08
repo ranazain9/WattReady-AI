@@ -6,6 +6,8 @@ type UploadRoute = paths['/api/v1/projects/{project_id}/documents']['post']
 type Health = HealthRoute['responses'][200]['content']['application/json']
 export type ProjectInput = ProjectRoutes['post']['requestBody']['content']['application/json']
 export type ProjectPage = ProjectRoutes['get']['responses'][200]['content']['application/json']
+export type GoogleDriveStatus = components['schemas']['GoogleDriveStatus']
+export type GoogleDriveConnect = components['schemas']['GoogleDriveConnect']
 export type PreflightStatus = components['schemas']['PreflightStatus']
 export type PacketReview = components['schemas']['PacketReview']
 export type ReviewDecisionInput = components['schemas']['ReviewDecisionInput']
@@ -63,6 +65,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const projectPageSize = 25
 
 export const api = {
+  driveStatus: (signal?: AbortSignal) => request<GoogleDriveStatus>('/drive', { signal }),
+  connectDrive: (data: GoogleDriveConnect) =>
+    request<components['schemas']['GoogleDriveAuthorization']>('/drive/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  disconnectDrive: () => request<GoogleDriveStatus>('/drive', { method: 'DELETE' }),
   health: (signal?: AbortSignal) => request<Health>('/health', { signal }),
   projects: (offset = 0, signal?: AbortSignal) =>
     request<ProjectPage>(`/projects?limit=${projectPageSize}&offset=${offset}`, { signal }),

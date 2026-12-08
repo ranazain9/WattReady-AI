@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,10 +148,11 @@ class Storage:
 
     def store_document(
         self, document: UploadedDocument, payload: bytearray, quota_bytes: int,
-        *, automatic_preflight: bool = False,
+        *, automatic_preflight: bool = False, transaction: Connection | None = None,
     ) -> UploadedDocument:
-        with self.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with (self.connection() if transaction is None else nullcontext(transaction)) as connection:
+            if transaction is None:
+                connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
                 """SELECT id, project_id, media_type, size_bytes, sha256, status, uploaded_at
                    FROM documents WHERE project_id = ? AND sha256 = ?
