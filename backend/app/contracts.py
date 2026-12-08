@@ -187,3 +187,8 @@ class PacketReview(Contract):
     facts: ExtractedArrayFacts
     checks: list[PacketCheck]
     decision: ReviewDecision | None = None
+
+
+class PreflightStatus(Contract):
+    status: Literal["not_queued", "queued", "running", "complete", "failed"]
+    attempts: int = 0

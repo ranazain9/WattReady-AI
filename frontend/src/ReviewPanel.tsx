@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { api, ApiError } from './api/client'
-import type { DocumentReceipt, PacketReview, ProjectPage, ReviewDecisionInput } from './api/client'
+import { api } from './api/client'
+import type { DocumentReceipt, PacketReview, PreflightStatus, ProjectPage, ReviewDecisionInput } from './api/client'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not finish the request.'
@@ -105,10 +105,13 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
   const [loading, setLoading] = useState(false)
   const [activity, setActivity] = useState<'loading' | 'running' | 'saving' | null>(null)
   const [error, setError] = useState('')
+  const [preflight, setPreflight] = useState<PreflightStatus | null>(null)
+  const [statusRefresh, setStatusRefresh] = useState(0)
 
   const lastUpload = useRef<DocumentReceipt | null>(null)
   const activeMutation = useRef<AbortController | null>(null)
 
+  const manualWork = activity === 'running' || activity === 'saving'
   const activeDocument = document?.project_id === projectId ? document : null
   const activeReview = review?.document_id === activeDocument?.id ? review : null
 
@@ -119,12 +122,12 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
   }, [projectId])
 
   useEffect(() => {
-    if (uploaded && uploaded.project_id === projectId && uploaded !== lastUpload.current && !activity) {
+    if (uploaded && uploaded.project_id === projectId && uploaded !== lastUpload.current && !manualWork) {
       lastUpload.current = uploaded
       setOffset(0)
       setDocument(uploaded)
     }
-  }, [uploaded, projectId, activity])
+  }, [uploaded, projectId, manualWork])
 
   useEffect(() => {
     if (!projectId) return
@@ -140,26 +143,46 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
 
   useEffect(() => {
     setReview(null)
+    setPreflight(null)
     if (!activeDocument) {
       setActivity(null)
       return
     }
-    let active = true
+    const document = activeDocument
+    const controller = new AbortController()
+    let nextCheck: ReturnType<typeof setTimeout> | undefined
     setActivity('loading')
     setError('')
-    api.getReview(activeDocument).then(
-      (result) => { if (active) setReview(result) },
-      (failure) => {
-        if (active && !(failure instanceof ApiError && failure.status === 404)) {
-          setError(message(failure))
+
+    async function checkPreflight() {
+      try {
+        const job = await api.preflightStatus(document, controller.signal)
+        if (controller.signal.aborted) return
+        setPreflight(job)
+        if (job.status === 'queued' || job.status === 'running') {
+          nextCheck = setTimeout(checkPreflight, 1500)
+          return
         }
-      },
-    ).finally(() => { if (active) setActivity(null) })
+        if (job.status === 'complete') {
+          const result = await api.getReview(document, controller.signal)
+          if (!controller.signal.aborted) setReview(result)
+        }
+        if (!controller.signal.aborted) setActivity(null)
+      } catch (failure) {
+        if (controller.signal.aborted) return
+        setPreflight(null)
+        setError(message(failure))
+        setActivity(null)
+      }
+    }
+
+    void checkPreflight()
     return () => {
-      active = false
+      controller.abort()
+      clearTimeout(nextCheck)
       activeMutation.current?.abort()
     }
-  }, [activeDocument])
+  }, [activeDocument, statusRefresh])
 
   async function runReview() {
     if (!activeDocument) return
@@ -209,7 +232,7 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
         <div className="field-grid">
           <div className="field">
             <label htmlFor="review-project">Review project</label>
-            <select id="review-project" value={projectId} disabled={Boolean(activity)} onChange={(event) => onProjectChange(event.target.value)}>
+            <select id="review-project" value={projectId} disabled={manualWork} onChange={(event) => onProjectChange(event.target.value)}>
               <option value="" disabled>Select a project</option>
               {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               {projectId && !projects.some((project) => project.id === projectId) &&
@@ -218,7 +241,7 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
           </div>
           <div className="field">
             <label htmlFor="review-document">Review document</label>
-            <select id="review-document" value={chosenDocument?.id ?? ''} disabled={loading || Boolean(activity) || documents.length === 0}
+            <select id="review-document" value={chosenDocument?.id ?? ''} disabled={loading || manualWork || documents.length === 0}
               onChange={(event) => setDocument(documents.find((item) => item.id === event.target.value) ?? null)}>
               <option value="" disabled>{loading ? 'Loading PDFs…' : 'Select a PDF'}</option>
               {documents.map((item) => <option key={item.id} value={item.id}>
@@ -228,12 +251,16 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
           </div>
         </div>
         {(offset > 0 || documents.length === 25) && <div className="button-group">
-          <button className="secondary compact" disabled={offset === 0 || loading || Boolean(activity)}
+          <button className="secondary compact" disabled={offset === 0 || loading || manualWork}
             onClick={() => setOffset(offset - 25)}>Newer PDFs</button>
-          <button className="secondary compact" disabled={documents.length < 25 || loading || Boolean(activity)}
+          <button className="secondary compact" disabled={documents.length < 25 || loading || manualWork}
             onClick={() => setOffset(offset + 25)}>Older PDFs</button>
         </div>}
-        {activity === 'loading' && <p role="status" className="field-note">Loading saved review…</p>}
+        {activity === 'loading' && <p role="status" className="field-note">
+          {preflight?.status === 'queued' ? 'Preflight is queued. You can return to this PDF later.'
+            : preflight?.status === 'running' ? 'Preflight is running in the background.'
+              : 'Checking preflight status…'}
+        </p>}
         {activity === 'running' && <p role="status" className="field-note">Reading the PDF and checking capacity…</p>}
         {error && <p role="alert" className="notice notice-error">{error}</p>}
         {!activeDocument && !loading && !error && (
@@ -241,9 +268,19 @@ export function ReviewPanel({ projects, projectId, onProjectChange, uploaded }: 
             ? 'No PDFs on this page. Upload a file to start a review.'
             : 'Select a project and PDF to start a review.'}</p>
         )}
-        {activeDocument && !activeReview && <button className="primary" disabled={Boolean(activity)} onClick={runReview}>
-          Run preflight <span aria-hidden="true">→</span>
-        </button>}
+        {activeDocument && !activeReview && preflight?.status === 'failed' && (
+          <p role="alert" className="notice notice-error">Automatic preflight couldn’t finish. Retry this PDF.</p>
+        )}
+        {activeDocument && !activeReview && (preflight?.status === 'failed' || preflight?.status === 'not_queued') && (
+          <button className="primary" disabled={Boolean(activity)} onClick={runReview}>
+            {preflight.status === 'failed' ? 'Retry preflight' : 'Run preflight'} <span aria-hidden="true">→</span>
+          </button>
+        )}
+        {activeDocument && !activeReview && !preflight && !activity && error && (
+          <button className="secondary" onClick={() => setStatusRefresh((previous) => previous + 1)}>
+            Check status again
+          </button>
+        )}
       </div>
       {activeReview && <ReviewResults review={activeReview} saving={activity === 'saving'} onDecision={recordDecision} />}
     </section>

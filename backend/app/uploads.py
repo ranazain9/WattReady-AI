@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .config import Settings
 from .contracts import UploadedDocument
-from .storage import QuotaExceeded, Storage
+from .storage import PreflightQueueFull, QuotaExceeded, Storage
 
 PDF_HEADER = re.compile(rb"%PDF-[12]\.[0-9][\r\n]")
 
@@ -59,7 +59,10 @@ async def receive_pdf(
     )
     try:
         return await run_in_threadpool(
-            storage.store_document, document, payload, settings.storage_quota_bytes
+            storage.store_document, document, payload, settings.storage_quota_bytes,
+            automatic_preflight=settings.automatic_preflight,
         )
     except QuotaExceeded as error:
         raise HTTPException(507, "The workspace document quota is full.") from error
+    except PreflightQueueFull as error:
+        raise HTTPException(429, "The preflight queue is full. Try again shortly.") from error

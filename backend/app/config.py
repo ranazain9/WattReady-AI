@@ -15,3 +15,5 @@ class Settings(BaseSettings):
     operator_token: SecretStr | None = None
     storage_quota_bytes: Annotated[int, Field(gt=0)] = 250 * 1024 * 1024
     upload_timeout_seconds: Annotated[int, Field(ge=1, le=120)] = 20
+
+    automatic_preflight: bool = True

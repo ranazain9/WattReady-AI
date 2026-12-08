@@ -17,7 +17,10 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(database_path=tmp_path / "review.db", operator_token=SecretStr(TOKEN))
+    return Settings(
+        database_path=tmp_path / "review.db", operator_token=SecretStr(TOKEN),
+        automatic_preflight=False,
+    )
 
 
 def project_documents(client: TestClient) -> str:

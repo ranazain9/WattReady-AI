@@ -1,12 +1,15 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection, Row, connect
+from time import time
 from uuid import UUID, uuid4
 
 from .contracts import (
     PacketReview,
+    PreflightStatus,
     ProjectCreate,
     ProjectPage,
     ReviewDecision,
@@ -20,8 +23,26 @@ class QuotaExceeded(Exception):
     pass
 
 
+class PreflightQueueFull(Exception):
+    pass
+
+
 class ReviewAlreadyDecided(Exception):
     pass
+
+
+MAX_PREFLIGHT_ATTEMPTS = 3
+MAX_PENDING_PREFLIGHTS = 100
+# The PDF subprocess has an eight-second time limit.
+PREFLIGHT_LEASE_SECONDS = 45
+
+
+@dataclass(frozen=True)
+class PreflightClaim:
+    project_id: UUID
+    document_id: UUID
+    lease_key: str
+    attempts: int
 
 
 class Storage:
@@ -76,6 +97,15 @@ class Storage:
                     review_id TEXT PRIMARY KEY REFERENCES packet_reviews(id),
                     decision TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS preflight_jobs (
+                    document_id TEXT PRIMARY KEY REFERENCES documents(id),
+                    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'complete', 'failed')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    available_at REAL NOT NULL,
+                    lease_until REAL,
+                    lease_key TEXT
+                );
+                CREATE INDEX IF NOT EXISTS preflight_pending ON preflight_jobs(status, available_at);
                 """)
 
     def ping(self) -> None:
@@ -118,6 +148,7 @@ class Storage:
 
     def store_document(
         self, document: UploadedDocument, payload: bytearray, quota_bytes: int,
+        *, automatic_preflight: bool = False,
     ) -> UploadedDocument:
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -128,7 +159,10 @@ class Storage:
                 (str(document.project_id), document.sha256),
             ).fetchone()
             if existing:
-                return UploadedDocument.model_validate(dict(existing))
+                receipt = UploadedDocument.model_validate(dict(existing))
+                if automatic_preflight:
+                    self._enqueue_preflight(connection, receipt.id)
+                return receipt
 
             used = connection.execute("SELECT COALESCE(SUM(size_bytes), 0) FROM documents").fetchone()[0]
             if used + document.size_bytes > quota_bytes:
@@ -142,6 +176,8 @@ class Storage:
                         :uploaded_at, :payload)""",
                 {**document.model_dump(mode="json"), "payload": payload},
             )
+            if automatic_preflight:
+                self._enqueue_preflight(connection, document.id)
         return document
 
     def list_documents(self, project_id: UUID, offset: int) -> list[UploadedDocument]:
@@ -178,13 +214,97 @@ class Storage:
             review.decision = ReviewDecision.model_validate_json(row["decision"])
         return review
 
-    def save_review(self, review: PacketReview) -> None:
+    def _enqueue_preflight(self, connection: Connection, document_id: UUID) -> None:
+        document = str(document_id)
+        if connection.execute(
+            """SELECT 1 FROM preflight_jobs WHERE document_id = ?
+               UNION ALL SELECT 1 FROM packet_reviews WHERE document_id = ?""",
+            (document, document),
+        ).fetchone():
+            return
+        pending = connection.execute(
+            "SELECT count(*) FROM preflight_jobs WHERE status IN ('queued', 'running')"
+        ).fetchone()[0]
+        if pending >= MAX_PENDING_PREFLIGHTS:
+            raise PreflightQueueFull()
+        connection.execute(
+            "INSERT INTO preflight_jobs (document_id, status, available_at) VALUES (?, 'queued', ?)",
+            (document, time()),
+        )
+
+    def preflight_status(self, project_id: UUID, document_id: UUID) -> PreflightStatus | None:
         with self.connection() as connection:
+            row = connection.execute(
+                """SELECT CASE WHEN r.id IS NOT NULL THEN 'complete'
+                               ELSE COALESCE(j.status, 'not_queued') END AS status,
+                          COALESCE(j.attempts, 0) AS attempts
+                   FROM documents d
+                   LEFT JOIN preflight_jobs j ON j.document_id = d.id
+                   LEFT JOIN packet_reviews r ON r.document_id = d.id
+                   WHERE d.project_id = ? AND d.id = ?""",
+                (str(project_id), str(document_id)),
+            ).fetchone()
+        return PreflightStatus.model_validate(dict(row)) if row else None
+
+    def claim_preflight(self) -> PreflightClaim | None:
+        now = time()
+        key = str(uuid4())
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """UPDATE preflight_jobs SET status = 'failed', lease_until = NULL, lease_key = NULL
+                   WHERE status = 'running' AND lease_until <= ? AND attempts >= ?""",
+                (now, MAX_PREFLIGHT_ATTEMPTS),
+            )
+            row = connection.execute(
+                """SELECT j.document_id, j.attempts, d.project_id
+                   FROM preflight_jobs j JOIN documents d ON d.id = j.document_id
+                   WHERE (j.status = 'queued' AND j.available_at <= ?)
+                      OR (j.status = 'running' AND j.lease_until <= ?)
+                   ORDER BY j.available_at, j.document_id LIMIT 1""",
+                (now, now),
+            ).fetchone()
+            if row is None:
+                return None
+            connection.execute(
+                """UPDATE preflight_jobs SET status = 'running', attempts = attempts + 1,
+                   lease_until = ?, lease_key = ? WHERE document_id = ?""",
+                (now + PREFLIGHT_LEASE_SECONDS, key, row["document_id"]),
+            )
+        return PreflightClaim(
+            UUID(row["project_id"]), UUID(row["document_id"]), key, row["attempts"] + 1
+        )
+
+    def fail_preflight(self, claim: PreflightClaim) -> None:
+        status = "failed" if claim.attempts >= MAX_PREFLIGHT_ATTEMPTS else "queued"
+        with self.connection() as connection:
+            connection.execute(
+                """UPDATE preflight_jobs SET status = ?, available_at = ?,
+                   lease_until = NULL, lease_key = NULL
+                   WHERE document_id = ? AND lease_key = ?""",
+                (status, time() + 5 * claim.attempts, str(claim.document_id), claim.lease_key),
+            )
+
+    def save_review(self, review: PacketReview, *, claim: PreflightClaim | None = None) -> None:
+        document_id = str(review.document_id)
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if claim is not None:
+                owns_job = connection.execute(
+                    "SELECT 1 FROM preflight_jobs WHERE document_id = ? AND lease_key = ?",
+                    (document_id, claim.lease_key),
+                ).fetchone()
+                if not owns_job:
+                    return
             connection.execute(
                 """INSERT INTO packet_reviews (id, document_id, reviewed_at, snapshot)
                    VALUES (?, ?, ?, ?) ON CONFLICT(document_id) DO NOTHING""",
-                (str(review.id), str(review.document_id), review.reviewed_at.isoformat(),
-                 review.model_dump_json()),
+                (str(review.id), document_id, review.reviewed_at.isoformat(), review.model_dump_json()),
+            )
+            connection.execute(
+                """UPDATE preflight_jobs SET status = 'complete', lease_until = NULL, lease_key = NULL
+                   WHERE document_id = ?""",
+                (document_id,),
             )
 
     def save_decision(self, review_id: UUID, submission: ReviewDecisionInput) -> None:
