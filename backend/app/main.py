@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.responses import JSONResponse
 from pydantic.json_schema import models_json_schema
 
-from .authorization import operator_access
+from .authorization import WorkspaceSessions, operator_access
 from .config import Settings
 from .contracts import (
     FUTURE_CONTRACTS,
@@ -27,6 +27,7 @@ from .contracts import (
 from .drive_routes import register_drive_routes
 from .drive_storage import DriveStore
 from .google_drive import GoogleDrive, run_drive_import
+from .google_login import GoogleLogin, register_login_routes
 from .preflight_worker import run_preflight_worker
 from .review_routes import register_review_routes
 from .storage import Storage
@@ -60,12 +61,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     storage = Storage(settings.database_path)
     drive = GoogleDrive(DriveStore(storage), settings)
+    sessions = WorkspaceSessions(storage)
+    login = GoogleLogin(settings, sessions)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         configure_logging(settings.log_level)
         storage.initialize()
         drive.store.initialize()
+        sessions.initialize()
         stop = Event()
         workers = []
         if settings.automatic_preflight:
@@ -85,7 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         summary="Solar interconnection project and document intake",
         lifespan=lifespan,
     )
-    api = APIRouter(prefix="/api/v1", dependencies=[Depends(operator_access(settings))])
+    access = operator_access(settings, storage, sessions, login.origin)
+    api = APIRouter(prefix="/api/v1", dependencies=[Depends(access)])
     upload_slots = Semaphore(3)
 
     @app.middleware("http")
@@ -121,15 +126,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Health(status="ok")
 
     @api.post("/projects", status_code=201, responses={503: {"model": ApiProblem}})
-    def create_project(data: ProjectCreate) -> SolarProject:
-        return storage.create_project(data)
+    def create_project(data: ProjectCreate, owner: str = Depends(access)) -> SolarProject:
+        return storage.create_project(data, owner=owner)
 
     @api.get("/projects", responses={503: {"model": ApiProblem}})
     def list_projects(
         limit: Annotated[int, Query(ge=1, le=100)] = 25,
         offset: Annotated[int, Query(ge=0, le=2**63 - 101)] = 0,
+        owner: str = Depends(access),
     ) -> ProjectPage:
-        return storage.list_projects(limit, offset)
+        return storage.list_projects(limit, offset, owner=owner)
 
     @api.post(
         "/projects/{project_id}/documents",
@@ -147,7 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await receive_pdf(request, project_id, storage, settings)
 
     register_review_routes(api, storage)
-    register_drive_routes(app, api, storage, drive)
+    register_drive_routes(app, api, storage, drive, access)
+    register_login_routes(app, login)
     app.include_router(api)
 
     default_openapi = app.openapi

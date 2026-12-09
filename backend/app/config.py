@@ -21,5 +21,6 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: HttpUrl | None = None
+    google_login_redirect_uri: HttpUrl | None = None
     google_token_encryption_key: SecretStr | None = None
     google_drive_poll_seconds: Annotated[int, Field(ge=30, le=3600)] = 60

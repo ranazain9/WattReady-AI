@@ -25,7 +25,24 @@ function errorMessage(error: unknown) {
 export function App() {
   const [signedIn, setSignedIn] = useState(false)
   const [checking, setChecking] = useState(false)
-  const [error, setError] = useState('')
+  const [googleEnabled, setGoogleEnabled] = useState(false)
+  const [email, setEmail] = useState<string | null>(null)
+  const [error, setError] = useState(() => new URLSearchParams(window.location.search).get('signin') === 'failed'
+    ? 'Google sign-in could not finish. Start again from this page.'
+    : '')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.session(controller.signal).then(
+      (session) => {
+        if (controller.signal.aborted) return
+        setGoogleEnabled(session.google_enabled)
+        setEmail(session.email ?? null)
+      },
+      () => { /* Keep the existing preview-token form available when session lookup fails. */ },
+    )
+    return () => controller.abort()
+  }, [])
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -44,9 +61,27 @@ export function App() {
     }
   }
 
-  if (signedIn) {
-    return <Workspace signOut={() => { setOperatorToken(''); setSignedIn(false) }} />
+  async function signOut() {
+    if (email) await api.signOut()
+    setOperatorToken('')
+    setEmail(null)
+    setSignedIn(false)
   }
+
+  if (signedIn || email) {
+    return <Workspace key={email ?? 'preview'} email={email} signOut={signOut} />
+  }
+  const tokenForm = (
+    <form className="form-stack" onSubmit={signIn}>
+      <label htmlFor="access-token">Workspace access token</label>
+      <input id="access-token" name="token" type="password" autoComplete="current-password"
+        autoCapitalize="none" spellCheck={false} required />
+      <button className="primary" disabled={checking}>
+        {checking ? 'Checking access…' : 'Open workspace'}
+        <span aria-hidden="true">→</span>
+      </button>
+    </form>
+  )
   return (
     <>
       <header className="masthead">
@@ -71,16 +106,19 @@ export function App() {
         <section className="panel login-panel" aria-labelledby="login-title">
           <div className="panel-heading panel-heading-accent"><h2 id="login-title">Workspace access</h2></div>
           <div className="panel-body">
-            <form className="form-stack" onSubmit={signIn}>
-              <label htmlFor="access-token">Workspace access token</label>
-              <input id="access-token" name="token" type="password" autoComplete="current-password"
-                autoCapitalize="none" spellCheck={false} required />
-              <button className="primary" disabled={checking}>
-                {checking ? 'Checking access…' : 'Open workspace'}
-                <span aria-hidden="true">→</span>
-              </button>
-              {error && <p role="alert" className="notice notice-error">{error}</p>}
-            </form>
+            {googleEnabled && <a className="primary" href="/api/v1/auth/google/start">
+              Sign in with Google <span aria-hidden="true">→</span>
+            </a>}
+            {!googleEnabled && <p className="field-note mb-3">
+              Google sign-in hasn’t been configured for this deployment.
+            </p>}
+            {googleEnabled ? (
+              <details className="mt-5">
+                <summary className="text-action cursor-pointer">Use a preview access token</summary>
+                {tokenForm}
+              </details>
+            ) : tokenForm}
+            {error && <p role="alert" className="notice notice-error mt-3">{error}</p>}
           </div>
         </section>
       </main>
@@ -88,7 +126,8 @@ export function App() {
   )
 }
 
-function Workspace({ signOut }: { signOut: () => void }) {
+function Workspace({ email, signOut }: { email: string | null; signOut: () => Promise<void> }) {
+  const [signOutError, setSignOutError] = useState('')
   const [connection, setConnection] = useState<Connection>('Checking API')
   const [refresh, setRefresh] = useState(0)
   const [page, setPage] = useState<ProjectPage | null>(null)
@@ -200,12 +239,17 @@ function Workspace({ signOut }: { signOut: () => void }) {
             <span role="status" className="connection" data-connection={connection === 'API online' ? 'online' : 'other'}>
               <i aria-hidden="true" />{connection}
             </span>
-            <button type="button" className="sign-out" onClick={signOut}>Sign out</button>
+            {email && <span className="break-all text-sm">{email}</span>}
+            <button type="button" className="sign-out" onClick={() => {
+              setSignOutError('')
+              void signOut().catch((failure) => setSignOutError(errorMessage(failure)))
+            }}>Sign out</button>
           </div>
         </div>
       </header>
 
       <main id="workspace" tabIndex={-1} className="frame workspace">
+        {signOutError && <p role="alert" className="notice notice-error mb-3">{signOutError}</p>}
         <section className="workspace-intro" aria-labelledby="workspace-title">
           <div>
             <h1 id="workspace-title">Interconnection<br className="hidden sm:block" /> workspace<span>.</span></h1>

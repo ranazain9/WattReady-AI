@@ -73,6 +73,15 @@ export const api = {
       body: JSON.stringify(data),
     }),
   disconnectDrive: () => request<GoogleDriveStatus>('/drive', { method: 'DELETE' }),
+  session: (signal?: AbortSignal) =>
+    request<components['schemas']['WorkspaceSession']>('/auth/session', { signal }),
+  signOut: async () => {
+    const response = await fetch('/api/v1/auth/logout', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!response.ok) throw new ApiError('Could not sign out. Try again.', response.status)
+  },
   health: (signal?: AbortSignal) => request<Health>('/health', { signal }),
   projects: (offset = 0, signal?: AbortSignal) =>
     request<ProjectPage>(`/projects?limit=${projectPageSize}&offset=${offset}`, { signal }),
