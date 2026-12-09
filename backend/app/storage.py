@@ -31,6 +31,7 @@ class ReviewAlreadyDecided(Exception):
     pass
 
 
+LEGACY_OWNER = "operator"
 MAX_PREFLIGHT_ATTEMPTS = 3
 MAX_PENDING_PREFLIGHTS = 100
 # The PDF subprocess has an eight-second time limit.
@@ -108,25 +109,35 @@ class Storage:
                 CREATE INDEX IF NOT EXISTS preflight_pending ON preflight_jobs(status, available_at);
                 """)
 
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(projects)")}
+            if "owner" not in columns:
+                connection.execute("ALTER TABLE projects ADD COLUMN owner TEXT NOT NULL DEFAULT 'operator'")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner, created_at, id)"
+            )
+
     def ping(self) -> None:
         with self.connection() as connection:
             connection.execute("SELECT id FROM projects LIMIT 1").fetchone()
 
-    def create_project(self, data: ProjectCreate) -> SolarProject:
+    def create_project(self, data: ProjectCreate, *, owner: str = LEGACY_OWNER) -> SolarProject:
         project = SolarProject(id=uuid4(), created_at=datetime.now(UTC), **data.model_dump())
         with self.connection() as connection:
             connection.execute(
-                """INSERT INTO projects (id, name, jurisdiction, utility_name, created_at)
-                   VALUES (:id, :name, :jurisdiction, :utility_name, :created_at)""",
-                project.model_dump(mode="json"),
+                """INSERT INTO projects (id, name, jurisdiction, utility_name, created_at, owner)
+                   VALUES (:id, :name, :jurisdiction, :utility_name, :created_at, :owner)""",
+                {**project.model_dump(mode="json"), "owner": owner},
             )
         return project
 
-    def list_projects(self, limit: int, offset: int) -> ProjectPage:
+    def list_projects(self, limit: int, offset: int, *, owner: str = LEGACY_OWNER) -> ProjectPage:
         with self.connection() as connection:
             rows = connection.execute(
-                "SELECT * FROM projects ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-                (limit + 1, offset),
+                """SELECT id, name, jurisdiction, utility_name, created_at FROM projects
+                   WHERE owner = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?""",
+                (owner, limit + 1, offset),
             ).fetchall()
         return ProjectPage(
             items=[SolarProject.model_validate(dict(row)) for row in rows[:limit]],
@@ -136,14 +147,16 @@ class Storage:
     def get_project(self, project_id: UUID) -> SolarProject | None:
         with self.connection() as connection:
             row = connection.execute(
-                "SELECT * FROM projects WHERE id = ?", (str(project_id),)
+                "SELECT id, name, jurisdiction, utility_name, created_at FROM projects WHERE id = ?",
+                (str(project_id),)
             ).fetchone()
         return SolarProject.model_validate(dict(row)) if row else None
 
-    def has_project(self, project_id: UUID) -> bool:
+    def has_project(self, project_id: UUID, *, owner: str | None = None) -> bool:
         with self.connection() as connection:
             return connection.execute(
-                "SELECT 1 FROM projects WHERE id = ?", (str(project_id),)
+                "SELECT 1 FROM projects WHERE id = ? AND (? IS NULL OR owner = ?)",
+                (str(project_id), owner, owner)
             ).fetchone() is not None
 
     def store_document(

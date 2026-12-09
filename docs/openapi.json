@@ -1187,6 +1187,31 @@
         ],
         "title": "ValidationIssue",
         "type": "object"
+      },
+      "WorkspaceSession": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "google_enabled": {
+            "title": "Google Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "google_enabled"
+        ],
+        "title": "WorkspaceSession",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1203,6 +1228,35 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "operationId": "workspace_session_api_v1_auth_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Workspace Session"
+      }
+    },
     "/api/v1/drive": {
       "delete": {
         "operationId": "disconnect_api_v1_drive_delete",

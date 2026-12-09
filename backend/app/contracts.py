@@ -208,3 +208,8 @@ class GoogleDriveStatus(Contract):
     project_id: UUID | None = None
     folder_name: str | None = None
     last_scan_at: AwareDatetime | None = None
+
+
+class WorkspaceSession(Contract):
+    google_enabled: bool
+    email: str | None = None

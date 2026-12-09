@@ -15,11 +15,12 @@ from starlette.concurrency import run_in_threadpool
 from .config import Settings
 from .contracts import GoogleDriveConnect, GoogleDriveStatus
 from .drive_storage import Connection, DriveStore
-from .storage import PreflightQueueFull, QuotaExceeded
+from .storage import LEGACY_OWNER, PreflightQueueFull, QuotaExceeded
 from .uploads import PDF_HEADER
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
 SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -85,10 +86,10 @@ class GoogleDrive:
     def enabled(self) -> bool:
         return self.cipher is not None
 
-    def status(self) -> GoogleDriveStatus:
+    def status(self, owner: str = LEGACY_OWNER) -> GoogleDriveStatus:
         if not self.enabled:
             return GoogleDriveStatus(status="unconfigured")
-        connection = self.store.current()
+        connection = self.store.current(owner)
         if connection is None:
             return GoogleDriveStatus(status="disconnected")
         return GoogleDriveStatus.model_validate({
@@ -96,19 +97,19 @@ class GoogleDrive:
             "folder_name": connection.folder_name, "last_scan_at": connection.last_scan_at,
         })
 
-    def authorize(self, request: GoogleDriveConnect) -> str:
+    def authorize(self, request: GoogleDriveConnect, owner: str = LEGACY_OWNER) -> str:
         cipher = self._cipher()
         state = token_urlsafe(32)
         verifier = token_urlsafe(64)
         challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        self.store.begin(state, request, cipher.encrypt(verifier.encode()))
+        self.store.begin(state, request, cipher.encrypt(verifier.encode()), owner)
         return f"{AUTH_URL}?{urlencode({
             'client_id': self.settings.google_client_id,
             'redirect_uri': str(self.settings.google_redirect_uri),
             'response_type': 'code',
-            'scope': SCOPE,
+            'scope': f'openid {SCOPE}' if owner != LEGACY_OWNER else SCOPE,
             'access_type': 'offline',
-            'prompt': 'consent',
+            'prompt': 'select_account consent',
             'state': state,
             'code_challenge': challenge,
             'code_challenge_method': 'S256',
@@ -141,7 +142,7 @@ class GoogleDrive:
         pending = self.store.claim(state)
         if pending is None or code is None:
             return False
-        _, folder_id, encrypted_verifier = pending
+        _, folder_id, encrypted_verifier, owner = pending
         with httpx.Client(timeout=8) as client:
             token = self._token(client, {
                 "code": code, "grant_type": "authorization_code",
@@ -150,6 +151,11 @@ class GoogleDrive:
             })
             if not token.refresh_token:
                 return False
+            if owner != LEGACY_OWNER:
+                profile = client.get(USERINFO, headers=self._headers(token.access_token))
+                profile.raise_for_status()
+                if f"google:{profile.json().get('sub')}" != owner:
+                    raise GoogleDriveError(reauthorize=True)
             folder = self._metadata(client, token.access_token, folder_id)
         if folder.mime_type != FOLDER_MIME or folder.trashed:
             return False
@@ -236,8 +242,10 @@ class GoogleDrive:
 async def run_drive_import(drive: GoogleDrive, stop: Event) -> None:
     while not stop.is_set():
         try:
-            source = await run_in_threadpool(drive.store.current)
-            if source and source.status != "reauthorize":
+            sources = await run_in_threadpool(drive.store.due_connections)
+            for source in sources:
+                if stop.is_set():
+                    return
                 try:
                     await run_in_threadpool(drive.scan, source, stop)
                 except GoogleDriveError as error:
