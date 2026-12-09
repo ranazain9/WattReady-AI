@@ -2,11 +2,12 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
+from sqlite3 import Row
 from time import time
 from uuid import UUID, uuid4
 
 from .contracts import GoogleDriveConnect
-from .storage import Storage
+from .storage import LEGACY_OWNER, Storage
 from .uploads import pdf_receipt
 
 STATE_TTL_SECONDS = 600
@@ -41,11 +42,12 @@ class DriveStore:
                     folder_id TEXT NOT NULL,
                     encrypted_verifier BLOB NOT NULL,
                     expires_at REAL NOT NULL,
-                    claimed INTEGER NOT NULL DEFAULT 0
+                    claimed INTEGER NOT NULL DEFAULT 0,
+                    owner TEXT NOT NULL DEFAULT 'operator'
                 );
-                CREATE TABLE IF NOT EXISTS drive_source (
-                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                    id TEXT NOT NULL,
+                CREATE TABLE IF NOT EXISTS drive_connections (
+                    owner TEXT PRIMARY KEY,
+                    id TEXT NOT NULL UNIQUE,
                     project_id TEXT NOT NULL REFERENCES projects(id),
                     folder_id TEXT NOT NULL,
                     folder_name TEXT NOT NULL,
@@ -63,54 +65,87 @@ class DriveStore:
                 );
                 """)
 
-    def begin(self, state: str, request: GoogleDriveConnect, verifier: bytes) -> None:
         with self.storage.connection() as connection:
-            connection.execute("DELETE FROM drive_oauth_pending")
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(drive_oauth_pending)")}
+            if "owner" not in columns:
+                connection.execute(
+                    "ALTER TABLE drive_oauth_pending ADD COLUMN owner TEXT NOT NULL DEFAULT 'operator'"
+                )
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'drive_source'"
+            ).fetchone():
+                connection.execute("""
+                    INSERT OR IGNORE INTO drive_connections (
+                        owner, id, project_id, folder_id, folder_name, encrypted_refresh_token,
+                        page_token, status, last_scan_at
+                    )
+                    SELECT 'operator', id, project_id, folder_id, folder_name, encrypted_refresh_token,
+                           page_token, status, last_scan_at FROM drive_source
+                """)
+                connection.execute("DROP TABLE drive_source")
+
+    def begin(self, state: str, request: GoogleDriveConnect, verifier: bytes, owner: str) -> None:
+        with self.storage.connection() as connection:
+            connection.execute(
+                "DELETE FROM drive_oauth_pending WHERE owner = ? OR expires_at <= ?", (owner, time())
+            )
             connection.execute(
                 """INSERT INTO drive_oauth_pending
-                   (digest, project_id, folder_id, encrypted_verifier, expires_at)
-                   VALUES (?, ?, ?, ?, ?)""",
+                   (digest, project_id, folder_id, encrypted_verifier, expires_at, owner)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 (state_digest(state), str(request.project_id), request.folder_id,
-                 verifier, time() + STATE_TTL_SECONDS),
+                 verifier, time() + STATE_TTL_SECONDS, owner),
             )
 
-    def claim(self, state: str) -> tuple[UUID, str, bytes] | None:
+    def claim(self, state: str) -> tuple[UUID, str, bytes, str] | None:
         with self.storage.connection() as connection, closing(connection.execute(
             """UPDATE drive_oauth_pending SET claimed = 1
                WHERE digest = ? AND expires_at > ? AND claimed = 0
-               RETURNING project_id, folder_id, encrypted_verifier""",
+               RETURNING project_id, folder_id, encrypted_verifier, owner""",
             (state_digest(state), time()),
         )) as cursor:
             row = cursor.fetchone()
-        return (UUID(row["project_id"]), row["folder_id"], row["encrypted_verifier"]) if row else None
+        return (UUID(row["project_id"]), row["folder_id"], row["encrypted_verifier"], row["owner"]) if row else None
 
     def finish(self, state: str, folder_name: str, encrypted_refresh_token: bytes) -> bool:
         with self.storage.connection() as connection, closing(connection.execute(
             """DELETE FROM drive_oauth_pending
-               WHERE digest = ? AND expires_at > ? AND claimed = 1 RETURNING project_id, folder_id""",
+               WHERE digest = ? AND expires_at > ? AND claimed = 1 RETURNING project_id, folder_id, owner""",
             (state_digest(state), time()),
         )) as cursor:
             row = cursor.fetchone()
             if row is None:
                 return False
             connection.execute(
-                """INSERT OR REPLACE INTO drive_source
-                   (singleton, id, project_id, folder_id, folder_name, encrypted_refresh_token)
-                   VALUES (1, ?, ?, ?, ?, ?)""",
-                (str(uuid4()), row["project_id"], row["folder_id"], folder_name, encrypted_refresh_token),
+                """INSERT OR REPLACE INTO drive_connections
+                   (owner, id, project_id, folder_id, folder_name, encrypted_refresh_token)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (row["owner"], str(uuid4()), row["project_id"], row["folder_id"], folder_name,
+                 encrypted_refresh_token),
             )
         return True
 
-    def disconnect(self) -> None:
+    def disconnect(self, owner: str = LEGACY_OWNER) -> None:
         with self.storage.connection() as connection:
-            connection.execute("DELETE FROM drive_oauth_pending")
-            connection.execute("DELETE FROM drive_source")
+            connection.execute("DELETE FROM drive_oauth_pending WHERE owner = ?", (owner,))
+            connection.execute("DELETE FROM drive_connections WHERE owner = ?", (owner,))
 
-    def current(self) -> Connection | None:
+    def current(self, owner: str = LEGACY_OWNER) -> Connection | None:
         with self.storage.connection() as connection:
-            row = connection.execute("SELECT * FROM drive_source").fetchone()
-        if row is None:
-            return None
+            row = connection.execute("SELECT * FROM drive_connections WHERE owner = ?", (owner,)).fetchone()
+        return self._from_row(row) if row else None
+
+    def due_connections(self) -> list[Connection]:
+        with self.storage.connection() as connection:
+            rows = connection.execute(
+                """SELECT * FROM drive_connections WHERE status != 'reauthorize'
+                   ORDER BY last_scan_at, owner LIMIT 10"""
+            ).fetchall()
+        return [self._from_row(row) for row in rows]
+
+    @staticmethod
+    def _from_row(row: Row) -> Connection:
         return Connection(
             id=row["id"], project_id=UUID(row["project_id"]), folder_id=row["folder_id"],
             folder_name=row["folder_name"], page_token=row["page_token"],
@@ -130,7 +165,7 @@ class DriveStore:
     ) -> bool:
         with self.storage.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM drive_source WHERE id = ?", (source.id,)).fetchone() is None:
+            if connection.execute("SELECT 1 FROM drive_connections WHERE id = ?", (source.id,)).fetchone() is None:
                 return False
             receipt = self.storage.store_document(
                 pdf_receipt(source.project_id, body), body, quota_bytes,
@@ -146,7 +181,7 @@ class DriveStore:
     def record_scan(self, source_id: str, status: str, next_page: str | None) -> None:
         with self.storage.connection() as connection:
             connection.execute(
-                """UPDATE drive_source SET status = ?, page_token = ?, last_scan_at = ?
+                """UPDATE drive_connections SET status = ?, page_token = ?, last_scan_at = ?
                    WHERE id = ?""",
                 (status, next_page, datetime.now(UTC).isoformat(), source_id),
             )

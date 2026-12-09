@@ -134,7 +134,7 @@ def test_connect_scopes_state_and_automatically_imports(
         assert status["folder_name"] == "Synthetic intake folder"
         assert all("token" not in key for key in status)
         with Storage(settings.database_path).connection() as database:
-            token = database.execute("SELECT encrypted_refresh_token FROM drive_source").fetchone()[0]
+            token = database.execute("SELECT encrypted_refresh_token FROM drive_connections").fetchone()[0]
             assert REFRESH.encode() not in token
         assert client.delete("/api/v1/drive", headers=AUTH).json()["status"] == "disconnected"
         assert client.get(path, headers=AUTH).json() == documents
